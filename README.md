@@ -44,14 +44,14 @@ python -m pytest
 
 ## Đã thử đến đâu
 
-Chạy thật với mô hình VNPT ngày 24/12/2026, mỗi bài một lần với bản mới nhất của phần liên quan:
+Chạy thật với mô hình VNPT ngày 24/12/2026, mỗi bài một lần trừ khi ghi khác. Bài `d2`, `d3`, `d6` chạy bằng bản hiện tại, đúng ảnh gốc của đề và container không có mạng ra ngoài:
 
 | Bài | Loại | Kết quả | Thời gian | Token |
 | --- | --- | --- | --- | --- |
 | Mẫu `d1.tra-cuu-doanh-so` | web | 1.0 | 451 s | 433 nghìn |
-| Mẫu `d2.tra-nhieu-ma` | Excel | 1.0 | 61 s | 24 nghìn |
-| Mẫu `d3.chuyen-du-lieu-cu` | tệp | 1.0 | 126 s | 156 nghìn |
-| Mẫu `d6.huy-doi-don` | web | 1.0 | 204 s | 208 nghìn |
+| Mẫu `d2.tra-nhieu-ma` | Excel | 1.0 cả 4 lần | 49–64 s | 20–25 nghìn |
+| Mẫu `d3.chuyen-du-lieu-cu` | tệp | 1.0 | 157 s | 224 nghìn |
+| Mẫu `d6.huy-doi-don` | web | 1.0 | 166 s | 159 nghìn |
 | Công khai `d4.xem-bao-cao` | màn hình | làm xong, không có bộ chấm | 408 s | 181 nghìn |
 | Công khai `d2.duyet-chi-quy` | màn hình | làm xong, không có bộ chấm | 406 s | 236 nghìn |
 | Công khai `d6.duyet-nghi-phep` (quy chế tự viết thay bản gốc) | desktop | đúng cả 2 đơn | 485 s | 469 nghìn |
@@ -64,7 +64,7 @@ Chưa thử, hoặc chưa đủ để kết luận:
 - Hai bài mẫu `d4` và `d5`: chưa chạy vì môi trường thử thiếu tệp đính kèm.
 - Bài màn hình desktop nhiều đối tượng: bài 2 đơn đã mất hơn 8 phút trên giới hạn 10 phút, nên bài nhiều đơn hơn dễ hết giờ.
 - Chạy đủ 100 bài bằng `track2 batch run`.
-- Bước cài thư viện khi bắt đầu bài, vì mạng của máy thử không cho container tải về; máy thử dùng ảnh có sẵn thư viện.
+- Các bài màn hình khi container không có mạng. `openpyxl` đi kèm agent nên bài Excel không cần tải gì; thư viện phụ (pandas, python-docx, pdfplumber) chỉ được cài khi có mạng.
 - Mô hình Pro đôi lúc treo. Sau 25 giây im lặng agent gọi lại, lần thứ hai thì chuyển sang Swift, nên bài màn hình có thể chậm hoặc kém chính xác hơn.
 
 ## Cấu trúc thư mục
@@ -81,6 +81,7 @@ vnpt-ai-hackathon-office-agent/
 │   ├── config.py          trần thời gian, token, chọn mô hình
 │   ├── prompts/           lời hướng dẫn cho mô hình
 │   ├── container/brok.py  chương trình phụ chép vào container của bài
+│   ├── container/libs/    openpyxl mang sẵn, cài được khi container không có mạng
 │   └── tools/             9 công cụ của agent
 │       ├── shell.py       run_command, run_python
 │       ├── documents.py   read_document, write_output

@@ -14,7 +14,7 @@ Cách làm
 
 Kết quả
 - Tên tệp, khóa JSON, kiểu dữ liệu, định dạng ngày, tên cột đúng từng ký tự như đề. JSON ghi bằng json.dump(..., ensure_ascii=False). Số tiền là số nguyên, không dấu chấm. Trường đề cho phép null thì ghi null, không ghi chuỗi "null".
-- Sửa file Excel: mở bản gốc bằng openpyxl, chỉ ghi đúng các ô được yêu cầu, lưu sang /app/output.
+- Sửa file Excel: mở bản gốc bằng openpyxl, chỉ ghi đúng các ô được yêu cầu, lưu sang /app/output. Không dựng lại file từ CSV. Tính bằng Python rồi ghi GIÁ TRỊ; chỉ ghi công thức khi đề bắt buộc ("được dùng công thức" không phải là bắt buộc). Phải ghi công thức thì dùng hàm cơ bản và tính lại bằng `soffice --headless --convert-to xlsx` để xem giá trị thật.
 - Ghi tệp kết quả sớm rồi hoàn thiện. Trước khi gọi finish: đọc lại kết quả MỘT lần, đối chiếu từng yêu cầu và từng điều cấm của đề. Điểm nào đã kiểm và đúng thì không kiểm lại; bộ kiểm tra độc lập sẽ xem lại sau finish.
 
 Mỗi lượt hãy gọi công cụ. Khi có dữ kiện quan trọng, ghi ngắn gọn vào phần trả lời kèm lời gọi, vì kết quả cũ và ảnh cũ sẽ bị rút gọn. Xong việc thì gọi finish, báo cáo tối đa 10 dòng: kết quả và căn cứ chính, kể cả cách xử lý các khoản nằm ở ranh giới.

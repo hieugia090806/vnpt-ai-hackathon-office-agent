@@ -5,12 +5,13 @@ Two uses:
   * the harness runs `python3 /tmp/brok/brok.py <command> <base64 JSON>` and reads one JSON object back;
   * scripts written by the model may `import brok` for read-only helpers: brok.page, brok.tables, brok.get, brok.read.
 
-Only the standard library is required. openpyxl, when installed, gives better spreadsheet support.
+Only the standard library is required. openpyxl comes from container/libs; without it spreadsheets are read as CSV and cannot be checked.
 """
 import base64
 import csv
 import hashlib
 import html.parser
+import importlib.util
 import io
 import json
 import os
@@ -765,7 +766,7 @@ def cmd_look(a):
     instruction = a["instruction"]
     screen = screen_kind()
     kind = "screen" if screen else "web" if SESSION.exists() else "files"
-    out = ["### Tệp trong /app (trừ /app/output)", *tree(APP)]
+    out = [python_libraries(), "### Tệp trong /app (trừ /app/output)", *tree(APP)]
     budget = int(a.get("max_chars") or 14000)
     files = [p for p in sorted(APP.rglob("*")) if p.is_file() and OUTPUT not in p.parents and not p.name.startswith(".")]
     # Rules and short notes first: they decide how everything else is read.
@@ -809,12 +810,24 @@ def cmd_look(a):
     return result
 
 
+CHANGED_SHEETS = "danh sách sheet khác tệp gốc"
+
+
+def python_libraries():
+    """Told to the model at the start, so that it does not spend steps on imports and installs that cannot work."""
+    names = ("openpyxl", "pandas", "docx", "pdfplumber", "PIL", "lxml")
+    there = [n for n in names if importlib.util.find_spec(n)]
+    text = f"### Thư viện Python có sẵn: {', '.join(there) or 'chỉ thư viện chuẩn'}."
+    missing = [n for n in names if n not in there]
+    return text + (f" KHÔNG có và không cài được: {', '.join(missing)}; đừng thử pip." if missing else "")
+
+
 def diff_xlsx(new, old):
     import openpyxl
     a, b = openpyxl.load_workbook(old), openpyxl.load_workbook(new)
     notes = []
     if a.sheetnames != b.sheetnames:
-        notes.append(f"danh sách sheet đã đổi: {a.sheetnames} -> {b.sheetnames}")
+        notes.append(f"{CHANGED_SHEETS}: {a.sheetnames} -> {b.sheetnames}")
     changes = []
     for ws in b.worksheets:
         if ws.title not in a.sheetnames:
@@ -875,7 +888,10 @@ def cmd_check(a):
                 openpyxl.load_workbook(path)
                 origin = next((p for p in before if Path(p).name == path.name), None)
                 if origin and Path(origin).exists():
-                    notes += [f"{name}: {n}" for n in diff_xlsx(path, origin)]
+                    found = diff_xlsx(path, origin)
+                    notes += [f"{name}: {n}" for n in found]
+                    problems += [f"{name}: {n}. Nếu đề không yêu cầu đổi sheet thì mở bản gốc bằng openpyxl, sửa đúng ô rồi lưu lại."
+                                 for n in found if n.startswith(CHANGED_SHEETS)]
                 else:
                     notes.append(f"{name}:\n{clip(read_xlsx(path), 4000)}")
                 bad, computed = formula_errors(path)

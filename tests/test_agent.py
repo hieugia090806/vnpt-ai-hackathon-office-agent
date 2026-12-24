@@ -1,11 +1,14 @@
 import json
 import logging
+from pathlib import Path
+from types import SimpleNamespace
 
 import openai
 import pytest
 from harbor.models.trajectories import Trajectory as HarborTrajectory
 
-from brok_agent.agent import Run
+from brok_agent import checker
+from brok_agent.agent import BrokAgent, Run
 from brok_agent.config import Clock, Config
 from brok_agent.container import brok
 from brok_agent.conversation import Conversation
@@ -120,3 +123,58 @@ async def test_the_late_warning_asks_for_pending_actions_first(make_run):
     run.talk = Conversation("s", {"role": "user", "content": "đề"}, keep_turns=6, keep_images=2)
     run.warn_when_late()
     assert "CHƯA thực hiện trên phần mềm" in run.talk.messages()[-1]["content"] and run.state.gate_shown
+
+
+async def test_setup_brings_openpyxl_along(tmp_path):
+    """The container may have no network at all, as on the first Codespaces run."""
+    uploaded, commands = [], []
+
+    class Offline:
+        async def upload_file(self, source, target):
+            assert Path(source).is_file()
+            uploaded.append(target)
+
+        async def exec(self, command, timeout_sec=None, **_):
+            commands.append(command)
+            return SimpleNamespace(return_code=1 if "pandas" in command else 0, stdout="", stderr="")
+
+    await BrokAgent(tmp_path, model_name="openai/v-swift").setup(Offline())
+    wheels = [t for t in uploaded if t.endswith(".whl")]
+    assert any("openpyxl" in w for w in wheels) and any("et_xmlfile" in w for w in wheels)
+    install = next(c for c in commands if "--no-index" in c)
+    assert all(w in install for w in wheels)
+
+
+async def test_a_rebuilt_workbook_is_sent_back(make_run, environment):
+    """A new file made from a CSV export loses the sheet name and the formats, and scored 0."""
+    openpyxl = pytest.importorskip("openpyxl")
+    for path, title in (("app/files/data.xlsx", "Sheet1"), ("app/output/data.xlsx", "output")):
+        book = openpyxl.Workbook()
+        book.active.title = title
+        book.active["A1"] = 1
+        if "files" in path:
+            book.save(environment.root / path)
+    run, _ = await make_run()
+    await run.box.helper("look", {"instruction": STATEMENT})
+    book.save(environment.root / "app/output/data.xlsx")
+    found = await checker.check_files(run.box, ["/app/output/data.xlsx"])
+    assert any("sheet" in p for p in found.problems)
+
+
+async def test_a_reply_that_was_cut_off_is_not_run_or_kept(make_run):
+    loop = answer("`c1`, `c2`, " * 50, ("run_command", {"command": "echo loop"}), finish="length")
+    run, client = await make_run(PLAN, loop, answer("", WRITE), answer("", ("finish", {"summary": "xong"})), PASS)
+    await run.go()
+    assert run.ended == "xong"
+    after = client.requests[2]
+    assert "`c1`" not in str(after["messages"]) and "bị cắt" in after["messages"][-1]["content"]
+    assert "pro" in after["model"]
+    assert "`c1`" in run.log.path.read_text()
+
+
+async def test_a_long_file_task_gets_a_careful_look(make_run):
+    look = [answer("", ("run_command", {"command": f"echo {n}"})) for n in range(4)]
+    run, client = await make_run(PLAN, *look, config=Config(max_steps=4, rethink_after=2))
+    await run.go()
+    models = [r["model"] for r in client.requests[1:]]
+    assert ["pro" in m for m in models] == [False, False, True, False]

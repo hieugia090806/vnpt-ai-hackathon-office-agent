@@ -86,7 +86,7 @@ class FakeEnvironment:
             (root / folder).mkdir(parents=True)
 
     def local(self, text: str) -> str:
-        return text.replace("/app/", f"{self.root}/app/").replace("/tmp/brok", f"{self.root}/tmp/brok")
+        return text.replace('"/app"', f'"{self.root}/app"').replace("/app/", f"{self.root}/app/").replace("/tmp/brok", f"{self.root}/tmp/brok")
 
     def local_arguments(self, match) -> str:
         return match[1] + base64.b64encode(self.local(base64.b64decode(match[2]).decode()).encode()).decode()

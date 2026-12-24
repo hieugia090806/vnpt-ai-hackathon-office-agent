@@ -21,7 +21,13 @@ from .tools import run_tool, schemas
 from .tools.base import HELPER, HELPER_SOURCE, HOME, Container, State, ToolResult
 from .trajectory import Trajectory
 
-PACKAGES = "openpyxl pandas python-docx pdfplumber pillow lxml"
+EXTRAS = "pandas python-docx pdfplumber pillow lxml"      # useful, but every task must be possible without them
+PROBE = 'import socket; socket.create_connection(("pypi.org", 443), 4)'      # without a network pip waits for minutes
+LIBS = HELPER_SOURCE.parent / "libs"
+RETHINK = ("Đã làm nhiều bước mà chưa xong. Đọc lại đề, xem cách đang làm có đúng hướng không; nếu đang vướng thì chọn cách đơn giản hơn "
+           "mà vẫn đúng đề. Phần nào đã đủ và đúng thì ghi kết quả rồi gọi finish.")
+CUT_OFF = ("Câu trả lời vừa rồi quá dài nên bị cắt và không được thực hiện. Đừng liệt kê hay suy đoán dài dòng. "
+           "Gọi ngay một công cụ; nếu là script thì viết ngắn, chia thành nhiều bước.")
 
 
 class BrokAgent(BaseAgent):
@@ -44,12 +50,20 @@ class BrokAgent(BaseAgent):
         box = Container(environment, self.logs_dir)
         await box.exec(f"mkdir -p {HOME}/work {HOME}/out {HOME}/img")
         await environment.upload_file(HELPER_SOURCE, HELPER)
-        for _ in range(2):
-            code, out = await box.exec(f"pip install -q --disable-pip-version-check --root-user-action=ignore --retries 2 --timeout 15 "
-                                       f"--only-binary :all: {PACKAGES} 2>&1 | tail -3; python3 -c 'import openpyxl, pandas'", 120)
-            if code == 0:
-                return
-        self.logger.warning("không cài được thư viện, dùng công cụ có sẵn: %s", out[-300:])
+        # openpyxl travels with the agent: on some machines the container cannot reach PyPI, and spreadsheet tasks fail without it.
+        wheels = []
+        for wheel in sorted(LIBS.glob("*.whl")):
+            wheels.append(f"{HOME}/libs/{wheel.name}")
+            await box.exec(f"mkdir -p {HOME}/libs")
+            await environment.upload_file(wheel, wheels[-1])
+        pip = "python3 -m pip install -q --disable-pip-version-check --root-user-action=ignore"
+        code, out = await box.exec(f"{pip} --no-index --no-deps {' '.join(wheels)} 2>&1 | tail -3; python3 -c 'import openpyxl'", 60)
+        if code != 0:
+            self.logger.error("KHÔNG CÓ openpyxl, bài Excel sẽ dễ sai: %s", out[-300:])
+        code, out = await box.exec(f"timeout 6 python3 -c '{PROBE}' 2>/dev/null && {{ timeout 70 {pip} --retries 0 --timeout 10 "
+                                   f"--only-binary :all: {EXTRAS} 2>&1 | tail -3; }}; python3 -c 'import pandas, docx, pdfplumber'", 90)
+        if code != 0:
+            self.logger.warning("container không tải được thư viện phụ (%s); agent dùng openpyxl và công cụ có sẵn", EXTRAS)
 
     async def run(self, instruction: str, environment, context) -> None:
         connection = self.model_connection
@@ -115,10 +129,13 @@ class Run:
                                  image_message(first, self.seen.images) if self.seen.images else {"role": "user", "content": first},
                                  keep_turns=self.config.keep_turns, keep_images=self.config.keep_images)
         self.tools = schemas(kind)
-        for _ in range(self.config.max_steps):
+        for n in range(self.config.max_steps):
             if self.clock.left() < 10:
                 self.ended = "hết giờ"
                 return
+            if kind == "files" and n >= self.config.rethink_after and (n - self.config.rethink_after) % 6 == 0 and not self.warned:
+                self.talk.add({"role": "user", "content": RETHINK})
+                self.state.decide_next = True
             if await self.step():
                 return
         self.ended = "hết số bước"
@@ -127,6 +144,14 @@ class Run:
         """One model call and the tools it asks for. True when the run is over."""
         self.warn_when_late()
         reply, record = await self.ask()
+        if reply.finish_reason == "length":
+            # Cut off, mostly because the model fell into a loop. Its text would only feed the loop, so it is not kept.
+            self.logger.warning("câu trả lời bị cắt ở %s token, hỏi lại bằng mô hình mạnh hơn", reply.completion_tokens)
+            for call in reply.tool_calls:
+                self.log.observe(record, call.id, "Không chạy: câu trả lời bị cắt giữa chừng.")
+            self.talk.add({"role": "user", "content": CUT_OFF})
+            self.state.decide_next = True
+            return False
         self.talk.add_reply(reply.as_message())
         if reply.content:
             self.state.facts.append(reply.content[:1500])

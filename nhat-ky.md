@@ -108,12 +108,12 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 
 ## Môi trường và quy trình
 
-### 13. Container của bài không cài được thư viện trên máy thử đám mây (24/12/2026) · Đang theo dõi
+### 13. Container của bài không cài được thư viện trên máy thử đám mây (24/12/2026) · Đã sửa, xem mục 17
 
 - **Chuyện gì:** `pip install` trong container của bài báo lỗi chứng chỉ.
 - **Nguyên nhân:** mạng của máy thử đi qua proxy có chứng chỉ riêng mà container không tin.
-- **Đã làm:** máy thử dùng ảnh có sẵn thư viện, nên bước cài thật chưa được kiểm chứng.
-- **Lần sau:** khi chạy trên Codespaces, tìm dòng "không cài được thư viện" trong `trial.log` của bài mẫu đầu tiên.
+- **Sai lầm:** máy thử dùng ảnh có sẵn thư viện, nên lỗi này bị che và chỉ lộ ra khi đội chạy thật.
+- **Lần sau:** luôn chạy thử bằng đúng ảnh gốc của đề, không thêm thư viện vào ảnh.
 
 ### 14. Sửa cấu hình kit làm tắt màn hình ảo (24/12/2026) · Đã sửa
 
@@ -134,3 +134,24 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 - **Chuyện gì:** GitHub nhận code trên `main` nhưng lệnh đẩy tag bị ngắt.
 - **Nguyên nhân:** chưa xác nhận, có thể máy đám mây chỉ được phép đẩy nhánh.
 - **Lần sau:** cần tag thì tạo trên GitHub ở mục Releases, hoặc đẩy từ máy của đội.
+
+### 17. Bài mẫu Excel được 0 điểm trên Codespaces vì thiếu `openpyxl` (24/12/2026) · Đã sửa
+
+- **Chuyện gì:** lần chạy thật đầu tiên của đội được 0 điểm. Container của bài không phân giải được tên miền, nên không tải được `openpyxl`.
+- **Nguyên nhân:** agent dựa vào mạng của container để cài thư viện. Dựng lại tình huống thì 1 trong 3 lần được 0 điểm: agent xuất Excel ra CSV rồi dựng lại file mới, còn bộ kiểm tra cũng cần `openpyxl` nên không phát hiện. Chưa xem được tệp của chính lần chạy trên Codespaces, nên đây là nguyên nhân khả năng cao nhất, chưa phải chắc chắn.
+- **Đã sửa:** `openpyxl` và `et_xmlfile` nằm sẵn trong `brok_agent/container/libs` và được cài không cần mạng. Các thư viện còn lại chỉ thử tải khi có mạng. Mô hình được báo rõ thư viện nào có, thư viện nào không. Danh sách sheet bị đổi thì bộ kiểm tra trả bài về.
+- **Lần sau:** thứ gì bài bắt buộc phải có thì mang theo, không tải lúc chạy.
+
+### 18. Mô hình Swift lặp một đoạn đến khi bị cắt (24/12/2026) · Đã sửa
+
+- **Chuyện gì:** gặp dữ liệu mã tiếng Việt cũ, mô hình liệt kê byte liên tục đến 4.096 token, lượt sau lại lặp tiếp.
+- **Nguyên nhân:** câu trả lời bị cắt vẫn nằm trong hội thoại và kéo mô hình lặp theo.
+- **Đã sửa:** bỏ câu bị cắt khỏi hội thoại (vẫn còn trong `trajectory.json`) và hỏi lại bằng mô hình Pro.
+- **Lần sau:** xem `finish_reason`; giá trị `length` nghĩa là câu trả lời hỏng.
+
+### 19. Dùng công thức Excel phức tạp trong khi chỉ cần giá trị (24/12/2026) · Đã sửa
+
+- **Chuyện gì:** một lần chạy mẫu chỉ được 0.21 điểm và tốn 555 nghìn token, vì agent thử các hàm mà LibreOffice trong container không có.
+- **Nguyên nhân:** đề cho phép dùng công thức, mô hình hiểu thành phải dùng. Agent cũng không có lúc nào dừng lại xem hướng đi có đúng không.
+- **Đã sửa:** lời dặn chung là tính bằng Python rồi ghi giá trị, trừ khi đề bắt buộc công thức. Bài tệp quá 12 bước thì gọi mô hình Pro xem lại cách làm.
+- **Lần sau:** chạy một bài nhiều lần rồi mới kết luận, vì một lần 1.0 chưa nói lên độ ổn định.

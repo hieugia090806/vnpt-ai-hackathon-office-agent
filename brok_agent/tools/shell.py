@@ -15,7 +15,7 @@ RUN_COMMAND = {"name": "run_command", "description": "Chạy lệnh bash trong c
                    "command": {"type": "string"},
                    "timeout_sec": {"type": "integer", "description": "mặc định 60, tối đa 90"}}}}
 RUN_PYTHON = {"name": "run_python", "description": "Chạy một script Python 3 trong container; dùng print để xem kết quả. Script không giữ biến giữa các lần gọi. "
-              "Có sẵn module brok (brok.read(path)) và, nếu cài được, openpyxl, pandas, python-docx, pdfplumber.",
+              "Có sẵn module brok (brok.read(path)) và openpyxl; các thư viện khác xem danh sách ở đầu phần xem trước.",
               "parameters": {"type": "object", "required": ["code"], "properties": {
                   "code": {"type": "string"},
                   "timeout_sec": {"type": "integer", "description": "mặc định 60, tối đa 90"}}}}

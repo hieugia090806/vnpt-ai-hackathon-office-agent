@@ -17,6 +17,7 @@ class Config:
 
     max_steps: int = 45
     max_corrections: int = 2
+    rethink_after: int = 12         # steps on a file task before the stronger model takes a careful look, then every 6 steps
     token_cap_files: int = 350_000
     token_cap_web: int = 500_000
     token_cap_screen: int = 800_000
