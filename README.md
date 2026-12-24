@@ -91,6 +91,7 @@ vnpt-ai-hackathon-office-agent/
 ├── scripts/summary.py     tổng hợp điểm, thời gian, token
 ├── docs/                  thiết kế PDF, sơ đồ draw.io, chỗ cho báo cáo kỹ thuật
 ├── requirements.txt       phiên bản harbor của bộ kit
+├── nhat-ky.md             nhật ký lỗi, đọc trước khi làm
 ├── .gitignore             chặn khóa, bộ kit và kết quả chạy
 └── README.md
 ```
@@ -126,6 +127,8 @@ Chỉ `llm.py` được gọi gateway.
 `.gitignore` đã chặn các mục này, nhưng vẫn nên xem lại `git status` trước mỗi lần commit.
 
 ## Cách làm chung
+
+Đọc [nhật ký lỗi](nhat-ky.md) trước khi làm. Gặp lỗi mới thì ghi thêm vào đó.
 
 1. Tạo nhánh riêng cho mỗi gói việc, ví dụ `feature/screen`.
 2. Mở pull request vào `main` và nhờ một người khác đọc.
