@@ -221,3 +221,19 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Brok Assistant: secrets, never commit
+api-keys.json
+*api-key*
+*api_key*
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Organisers' kit, tasks and run results stay outside this repo
+/kit/
+vnptai-track2-kit*/
+/tasks/
+jobs/
+*.zip
