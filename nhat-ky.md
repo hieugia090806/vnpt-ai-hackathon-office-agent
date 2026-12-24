@@ -155,3 +155,10 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 - **Nguyên nhân:** đề cho phép dùng công thức, mô hình hiểu thành phải dùng. Agent cũng không có lúc nào dừng lại xem hướng đi có đúng không.
 - **Đã sửa:** lời dặn chung là tính bằng Python rồi ghi giá trị, trừ khi đề bắt buộc công thức. Bài tệp quá 12 bước thì gọi mô hình Pro xem lại cách làm.
 - **Lần sau:** chạy một bài nhiều lần rồi mới kết luận, vì một lần 1.0 chưa nói lên độ ổn định.
+
+### 20. Thiếu thư viện phụ có làm hỏng bài PDF, ảnh, Word không (24/12/2026) · Đã kiểm tra, không hỏng
+
+- **Chuyện gì:** `trial.log` trên Codespaces báo không tải được pandas, python-docx, pdfplumber, pillow, lxml.
+- **Kiểm tra:** trong ảnh gốc của đề, không có mạng, PDF có chữ, PDF quét, ảnh chụp, Word và Excel đều đọc được bằng công cụ có sẵn (poppler, ImageMagick, LibreOffice). Không cần mang thêm thư viện.
+- **Lỗi tìm ra khi kiểm tra, đã sửa:** tệp .doc, .odt, .rtf, .pptx không đọc được; ảnh TIFF nhiều trang chỉ xem được trang đầu; tên tệp có dấu `#` bị hiểu nhầm thành số trang; không xoay được ảnh nằm ngang.
+- **Lần sau:** LibreOffice trong container chỉ có phần Word và Excel, không có phần trình chiếu. ImageMagick ở đó không ghi được PDF. Cần PDF thì xuất từ LibreOffice.

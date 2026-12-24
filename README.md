@@ -56,6 +56,7 @@ Chạy thật với mô hình VNPT ngày 24/12/2026, mỗi bài một lần tr�
 | Công khai `d2.duyet-chi-quy` | màn hình | làm xong, không có bộ chấm | 406 s | 236 nghìn |
 | Công khai `d6.duyet-nghi-phep` (quy chế tự viết thay bản gốc) | desktop | đúng cả 2 đơn | 485 s | 469 nghìn |
 | 3 ảnh hóa đơn tự tạo | ảnh | đúng cả 3 | 68 s | 29 nghìn |
+| Bài tự tạo: hóa đơn trong PDF quét, ảnh nằm ngang, ảnh PNG, quy định trong Word, không có mạng | ảnh, tài liệu | đúng cả 3 | 82 s | 58 nghìn |
 
 Lần đầu bài `d1.tra-cuu-doanh-so` chỉ được 0.375, vì agent bỏ sót phiếu hoàn tiền của tháng trước lập sau ngày khóa sổ. Bản 1.0 đã sửa bằng lời hướng dẫn chung, không ghi đáp án riêng cho bài nào.
 

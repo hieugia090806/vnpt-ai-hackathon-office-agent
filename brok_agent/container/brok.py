@@ -34,7 +34,8 @@ OUTPUT = APP / "output"
 SESSION = APP / ".session"
 GUI_TOKEN = APP / ".gui_token"
 GUI_URL = "http://gui.local:8000"
-IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff"}
+IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff", ".heic"}
+WRITER_EXT = {".doc", ".odt", ".rtf"}
 SHEET_EXT = {".xlsx", ".xlsm"}
 TEXT_LIMIT = 200_000
 
@@ -101,7 +102,7 @@ def page_range(spec, total):
 def read_pdf(path, pages=None):
     total = pdf_pages(path)
     if not total:
-        return "Không mở được PDF (hỏng hoặc có mật khẩu)."
+        return "Không mở được PDF (hỏng hoặc có mật khẩu). Có mật khẩu trong tài liệu thì dùng pdftotext -upw."
     first, last = page_range(pages, total)
     out = [f"[PDF {total} trang, đang đọc trang {first}-{last}]"]
     for n in range(first, last + 1):
@@ -215,6 +216,29 @@ def read_docx(path):
     return "\n".join(line for line in out if line.strip())
 
 
+def read_writer(path):
+    """Old Word, OpenDocument and RTF through LibreOffice to docx, which keeps struck text visible."""
+    folder = unique("office", path.stem)
+    folder.mkdir(parents=True, exist_ok=True)
+    sh(["soffice", "--headless", f"-env:UserInstallation=file://{HOME}/lo", "--convert-to", "docx", "--outdir", str(folder), str(path)], 80)
+    made = folder / f"{path.stem}.docx"
+    return f"[đã chuyển sang {made}]\n{read_docx(made)}" if made.exists() else "LibreOffice không mở được tệp này."
+
+
+def read_pptx(path):
+    """Text of each slide; the LibreOffice in the container has no slide module."""
+    ns, out = "{http://schemas.openxmlformats.org/drawingml/2006/main}", []
+    with zipfile.ZipFile(path) as z:
+        slides = [n for n in z.namelist() if re.fullmatch(r"ppt/(slides|notesSlides)/\w+?\d+\.xml", n)]
+        for name in sorted(slides, key=lambda n: (int(re.findall(r"\d+", n)[-1]), "notes" in n)):
+            lines = ["".join(t.text or "" for t in p.iter(f"{ns}t")) for p in ElementTree.fromstring(z.read(name)).iter(f"{ns}p")]
+            out.append(f"--- {name} ---\n" + "\n".join(line for line in lines if line.strip()))
+        media = [n for n in z.namelist() if n.startswith("ppt/media/")]
+    if media:
+        out.append(f"[LƯU Ý: tệp có {len(media)} ảnh nhúng: {media[:8]}; giải nén bằng unzip rồi xem bằng view_image]")
+    return "\n".join(out)
+
+
 def read_any(path, pages=None, sheet=None, rows=None):
     path = Path(path)
     if not path.exists():
@@ -228,8 +252,12 @@ def read_any(path, pages=None, sheet=None, rows=None):
         return read_xlsx(path, sheet, rows)
     if ext == ".docx":
         return read_docx(path)
+    if ext in WRITER_EXT:
+        return read_writer(path)
+    if ext == ".pptx":
+        return read_pptx(path)
     if ext in IMAGE_EXT:
-        return f"[Ảnh {image_size(path)}; xem bằng view_image hoặc read_images]"
+        return f"[Ảnh {image_note(path)}; xem bằng view_image hoặc read_images]"
     if ext in (".xls", ".ods"):
         return read_xlsx_soffice(path)
     if ext == ".gz" and not path.name.endswith(".tar.gz"):
@@ -485,23 +513,31 @@ def image_size(path):
     return done.stdout.decode().split("\n")[0] or "không đọc được"
 
 
+def image_note(path):
+    frames = len(sh_text(["identify", "-format", "x\n", str(path)]).split()) if Path(path).suffix.lower() in (".tif", ".tiff") else 1
+    return image_size(path) + (f", {frames} trang, trang n viết {path}#n" if frames > 1 else "")
+
+
 def cmd_image(a):
     """Render, turn upright, crop (0-1000 scale) and resize each image; the harness downloads the results."""
     images, notes = [], []
     side = int(a.get("max_side") or 1600)
     for spec in a["paths"]:
-        source, _, number = str(spec).partition("#")
+        source, number = str(spec), ""
+        if not Path(source).exists():
+            source, _, number = source.rpartition("#") if "#" in source else (source, "", "")
         if not Path(source).exists():
             notes.append(f"{spec}: không có tệp")
             continue
         try:
+            n = max(1, int(re.sub(r"\D", "", number) or 1))
             if source.lower().endswith(".pdf"):
                 stem = unique("img", "trang")
-                n = int(re.sub(r"\D", "", number) or 1)
                 sh(["pdftoppm", "-r", "300" if a.get("crop") else "150", "-f", str(n), "-l", str(n), "-png", "-singlefile", source, str(stem)])
-                source = f"{stem}.png"
+                source, n = f"{stem}.png", 1
             upright = unique("img", "goc.png")
-            sh(["convert", f"{source}[0]", "-auto-orient", str(upright)])
+            turn = ["-rotate", str(int(a["rotate"]))] if a.get("rotate") else []
+            sh(["convert", f"{source}[{n - 1}]", "-auto-orient", *turn, "+repage", str(upright)])
             width, height = (int(v) for v in image_size(upright).split("x"))
             args = ["convert", str(upright)]
             if a.get("crop"):

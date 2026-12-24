@@ -1,4 +1,5 @@
 import json
+import zipfile
 
 import pytest
 
@@ -143,3 +144,13 @@ def test_points_are_scaled_to_the_screen():
 async def test_the_screen_is_used_only_through_the_gui_tool(box):
     refused = await use(box, State(Config(), kind="screen"), "run_command", command="xdotool mousemove 1 1 click 1")
     assert not refused.ok and "gui" in refused.text
+
+
+def test_slides_are_read_without_any_library(tmp_path):
+    slide = ('<p:sld xmlns:p="p" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:p><a:r><a:t>Doanh thu </a:t></a:r>'
+             '<a:r><a:t>45 tỷ</a:t></a:r></a:p></p:sld>')
+    with zipfile.ZipFile(tmp_path / "a.pptx", "w") as z:
+        z.writestr("ppt/slides/slide10.xml", slide.replace("45", "10"))
+        z.writestr("ppt/slides/slide2.xml", slide)
+    text = brok.read(tmp_path / "a.pptx")
+    assert "Doanh thu 45 tỷ" in text and text.index("45 tỷ") < text.index("10 tỷ")

@@ -7,7 +7,7 @@ import shlex
 
 from .base import Container, State, ToolResult
 
-READ_DOCUMENT = {"name": "read_document", "description": "Đọc PDF, Word, Excel, CSV, văn bản, danh sách trong tệp nén. Đọc được nhiều tệp một lần. "
+READ_DOCUMENT = {"name": "read_document", "description": "Đọc PDF, Word (cả .doc, .odt, .rtf), PowerPoint, Excel, CSV, văn bản, danh sách trong tệp nén. Đọc được nhiều tệp một lần. "
                  "Chữ gạch ngang hiện dạng ~~chữ~~ (Word, Excel).",
                  "parameters": {"type": "object", "required": ["paths"], "properties": {
                      "paths": {"type": "array", "items": {"type": "string"}},
