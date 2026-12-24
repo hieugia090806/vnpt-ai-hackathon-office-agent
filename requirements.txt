@@ -1,0 +1,2 @@
+# Dependencies of the organisers' kit; the agent needs nothing else.
+harbor==0.27.0

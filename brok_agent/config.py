@@ -1,0 +1,75 @@
+"""Every limit and model choice in one place. Any field can be changed for a trial run with `--ak name=value`."""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, fields
+
+
+@dataclass(frozen=True)
+class Config:
+    # Seconds since run() started. The kit stops a run at 600 s and does not rerun it.
+    soft_deadline: float = 470      # tell the model to write its results and finish
+    review_deadline: float = 430    # no new review or correction round after this
+    hard_deadline: float = 545      # stop the loop whatever its state
+    return_by: float = 580          # run() returns by then even if a command is still going
+    call_timeout: float = 100       # one answer from the gateway
+    stall_timeout: float = 35       # silence before or inside an answer; the gateway sometimes hangs, then another model is asked
+
+    max_steps: int = 45
+    max_corrections: int = 2
+    token_cap_files: int = 350_000
+    token_cap_web: int = 500_000
+    token_cap_screen: int = 800_000
+
+    # Models by role: "swift", "pro" or "flash", matched against the names in VNPTAI_MODELS.
+    model_files: str = "swift"
+    model_web: str = "pro"
+    model_screen: str = "pro"
+    model_plan: str = "swift"
+    model_review: str = "pro"
+    model_summary: str = "flash"
+
+    # Reasoning for ordinary steps: "off", "low", "medium" or "xhigh". Flash and Swift only know on and off.
+    reasoning_files: str = "off"
+    reasoning_web: str = "low"
+    reasoning_screen: str = "low"
+    reasoning_plan: str = "medium"
+    reasoning_decide: str = "medium"
+    reasoning_review: str = "medium"
+
+    temperature: float = 0.2            # reasoning off
+    temperature_reasoning: float = 0.7  # reasoning on
+    max_tokens: int = 4096
+    max_tokens_reasoning: int = 12_000
+
+    # Conversation size, in tokens, that triggers compaction. Swift and Pro take 64K, Flash 128K.
+    compact_at: int = 42_000
+    keep_turns: int = 6
+    keep_images: int = 3            # newest messages that keep their pictures; a screenshot costs about 4,000 tokens
+    tool_output_chars: int = 7000
+    command_timeout: int = 90
+
+    @classmethod
+    def from_kwargs(cls, kwargs: dict) -> "Config":
+        values = {}
+        for f in fields(cls):
+            if f.name in kwargs:
+                values[f.name] = type(f.default)(kwargs[f.name])
+        return cls(**values)
+
+    def token_cap(self, kind: str) -> int:
+        return {"files": self.token_cap_files, "web": self.token_cap_web, "screen": self.token_cap_screen}[kind]
+
+
+class Clock:
+    def __init__(self, config: Config):
+        self.config = config
+        self.start = time.monotonic()
+
+    @property
+    def elapsed(self) -> float:
+        return time.monotonic() - self.start
+
+    def left(self) -> float:
+        """Seconds until the loop has to stop."""
+        return self.config.hard_deadline - self.elapsed

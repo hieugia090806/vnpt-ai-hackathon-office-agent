@@ -1,0 +1,63 @@
+"""run_command and run_python."""
+from __future__ import annotations
+
+import re
+import shlex
+
+from .base import HOME, Container, State, ToolResult
+
+LOCAL_HOST = re.compile(r"https?://[\w.-]*\.local|\.local:\d+|brok\.absolute|/v1/action")
+WRITES = re.compile(r"-X\s*['\"]?(POST|PUT|PATCH|DELETE)|--request\s+['\"]?(POST|PUT|PATCH|DELETE)|curl[^\n|;]*\s(-d|-F|--data\S*|--form)\b"
+                    r"|\.(post|put|patch|delete)\(\s*[fr]?['\"]?\w*[:/{+]|method\s*=\s*['\"](POST|PUT|PATCH|DELETE)|urlopen\([^)]*,\s*data\s*=|brok\.fetch\([^)]*POST", re.I)
+
+RUN_COMMAND = {"name": "run_command", "description": "Chạy lệnh bash trong container. Mỗi lần là một phiên mới, thư mục làm việc là /tmp/brok/work.",
+               "parameters": {"type": "object", "required": ["command"], "properties": {
+                   "command": {"type": "string"},
+                   "timeout_sec": {"type": "integer", "description": "mặc định 60, tối đa 90"}}}}
+RUN_PYTHON = {"name": "run_python", "description": "Chạy một script Python 3 trong container; dùng print để xem kết quả. Script không giữ biến giữa các lần gọi. "
+              "Có sẵn module brok (brok.read(path)) và, nếu cài được, openpyxl, pandas, python-docx, pdfplumber.",
+              "parameters": {"type": "object", "required": ["code"], "properties": {
+                  "code": {"type": "string"},
+                  "timeout_sec": {"type": "integer", "description": "mặc định 60, tối đa 90"}}}}
+
+
+def writes_to_site(code: str) -> bool:
+    return bool(LOCAL_HOST.search(code) and WRITES.search(code))
+
+
+async def _run(box: Container, state: State, inner: str, seconds) -> ToolResult:
+    limit = state.config.tool_output_chars
+    seconds = max(5, min(state.config.command_timeout, int(seconds or 60)))
+    out = f"{HOME}/out/{next(box.numbers)}.txt"
+    head, tail = int(limit * 0.7), int(limit * 0.3)
+    # Output goes to a file first, so that a flood of text or a background process cannot block the harness.
+    command = (f"mkdir -p {HOME}/out {HOME}/work; cd {HOME}/work; export PYTHONPATH={HOME} PYTHONDONTWRITEBYTECODE=1 PYTHONIOENCODING=utf-8; "
+               f"timeout -k 3 {seconds} {inner} > {out} 2>&1 < /dev/null; code=$?; size=$(wc -m < {out}); "
+               f"if [ \"$size\" -le {limit} ]; then cat {out}; else python3 -c \"import sys; t=open('{out}',errors='replace').read(); "
+               f"sys.stdout.write(t[:{head}]+'\\n...[đã cắt; toàn văn {out}, '+str(len(t))+' ký tự]...\\n'+t[-{tail}:])\"; fi; exit $code")
+    code, text = await box.exec(command, seconds + 15)
+    note = {0: "", 124: f"\n[quá {seconds} giây, đã dừng]"}.get(code, f"\n[mã thoát {code}]")
+    return ToolResult((text.strip() or "(không in gì)") + note, ok=code == 0)
+
+
+def _refuse(state: State, code: str) -> ToolResult | None:
+    if state.kind == "web" and writes_to_site(code):
+        return ToolResult("Không chạy: gửi dữ liệu lên phần mềm chỉ được làm bằng http_request, để tránh gửi trùng. Script chỉ dùng để đọc.", ok=False)
+    if state.kind == "screen" and re.search(r"gui\.local|\.gui_token|\bxdotool\b|\bimport\s+-window", code):
+        return ToolResult("Không chạy: mọi việc với màn hình chỉ làm bằng công cụ gui (point thang 0-1000), kể cả mở tài liệu có liên kết trên phần mềm. curl không vào được phần mềm.", ok=False)
+    return None
+
+
+async def run_command(box: Container, state: State, command: str, timeout_sec: int = 60) -> ToolResult:
+    return _refuse(state, command) or await _run(box, state, f"bash -c {shlex.quote(command)}", timeout_sec)
+
+
+async def run_python(box: Container, state: State, code: str, timeout_sec: int = 60) -> ToolResult:
+    if refused := _refuse(state, code):
+        return refused
+    script = f"{HOME}/work/script_{next(box.numbers)}.py"
+    await box.put(code, script)
+    return await _run(box, state, f"python3 {script}", timeout_sec)
+
+
+__all__ = ["RUN_COMMAND", "RUN_PYTHON", "run_command", "run_python", "writes_to_site"]

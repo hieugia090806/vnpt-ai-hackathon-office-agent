@@ -1,0 +1,236 @@
+"""BrokAgent: look, plan, execute, check, finish.
+
+    track2 run -p tasks/examples/<task> --agent-import-path brok_agent.agent:BrokAgent
+"""
+from __future__ import annotations
+
+import asyncio
+import os
+from pathlib import Path
+
+import openai
+from harbor.agents.base import AgentCapabilities, BaseAgent
+from harbor.agents.terminus_2.terminus_2 import Terminus2
+
+from . import __version__, checker, planner
+from .config import Clock, Config
+from .conversation import Conversation, image_message
+from .llm import LLM, ContextTooLong, OutOfTime, Reply
+from .prompts import load
+from .tools import run_tool, schemas
+from .tools.base import HELPER, HELPER_SOURCE, HOME, Container, State, ToolResult
+from .trajectory import Trajectory
+
+PACKAGES = "openpyxl pandas python-docx pdfplumber pillow lxml"
+
+
+class BrokAgent(BaseAgent):
+    MODEL_CONNECTION = Terminus2.MODEL_CONNECTION
+    capabilities = AgentCapabilities(base_url=True, atif=True)
+
+    def __init__(self, logs_dir: Path, model_name: str | None = None, **kwargs):
+        super().__init__(logs_dir, model_name, **kwargs)
+        self.config = Config.from_kwargs(kwargs)
+
+    @staticmethod
+    def name() -> str:
+        return "brok-agent"
+
+    def version(self) -> str:
+        return __version__
+
+    async def setup(self, environment) -> None:
+        """Put the helper in the container and add Python libraries. Harbor times this apart from the 10 minutes."""
+        box = Container(environment, self.logs_dir)
+        await box.exec(f"mkdir -p {HOME}/work {HOME}/out {HOME}/img")
+        await environment.upload_file(HELPER_SOURCE, HELPER)
+        for _ in range(2):
+            code, out = await box.exec(f"pip install -q --disable-pip-version-check --root-user-action=ignore --retries 2 --timeout 15 "
+                                       f"--only-binary :all: {PACKAGES} 2>&1 | tail -3; python3 -c 'import openpyxl, pandas'", 120)
+            if code == 0:
+                return
+        self.logger.warning("không cài được thư viện, dùng công cụ có sẵn: %s", out[-300:])
+
+    async def run(self, instruction: str, environment, context) -> None:
+        connection = self.model_connection
+        names = [n.strip() for n in os.environ.get("VNPTAI_MODELS", "").split(",") if n.strip()] or [connection.model_id]
+        clock = Clock(self.config)
+        log = Trajectory(self.logs_dir, session_id=str(self.session_id or "brok"), version=__version__, model=names[0],
+                         secrets=[connection.api_key or ""])
+        log.note("user", instruction)
+        llm = LLM(base_url=connection.resolved_base_url, api_key=connection.api_key or "", models=names, config=self.config, clock=clock,
+                  logger=self.logger)
+        run = Run(instruction, Container(environment, self.logs_dir), llm, self.config, clock, log, self.logger)
+        try:
+            await run.go()
+        finally:
+            context.n_input_tokens, context.n_output_tokens = log.prompt_tokens, log.completion_tokens
+            context.metadata = {"kind": run.state.kind, "steps": len(log.steps), "seconds": round(clock.elapsed), "ended": run.ended,
+                                "tokens_by_model": log.by_model}
+            log.save()
+            await llm.close()
+
+
+class Run:
+    """One task from start to end. Holds every piece of state, because several tasks share one process."""
+
+    def __init__(self, instruction: str, box: Container, llm: LLM, config: Config, clock: Clock, log: Trajectory, logger):
+        self.instruction, self.box, self.llm, self.config, self.clock, self.log, self.logger = instruction, box, llm, config, clock, log, logger
+        self.state = State(config)
+        self.ended = "chưa xong"
+        self.outputs: list[str] = []
+        self.corrections = 0
+        self.recent: list[str] = []
+        self.last_images: list[bytes] = []
+        self.warned = self.nudged = self.asked_to_act = False
+
+    async def go(self) -> None:
+        try:
+            async with asyncio.timeout(self.config.return_by):
+                await self.work()
+        except (OutOfTime, TimeoutError):
+            self.ended = "hết giờ"
+        except openai.APIError as e:
+            # Surface it under its own class so that the kit can rerun the task, unless only the last touches were missing.
+            self.ended = f"lỗi gateway {type(e).__name__}"
+            if self.clock.elapsed < self.config.soft_deadline or not self.outputs:
+                raise
+            if (await checker.check_files(self.box, self.outputs)).problems:
+                raise
+        except asyncio.CancelledError:
+            self.ended = "bị ngắt"
+            raise
+
+    def recorder(self, purpose: str):
+        return lambda reply: self.log.reply(reply, purpose)
+
+    async def work(self) -> None:
+        self.seen = await planner.look(self.box, self.instruction)
+        self.state.kind = kind = self.seen.kind
+        self.last_images = self.seen.images
+        self.plan = await planner.make_plan(self.llm, self.instruction, self.seen, self.recorder("plan"))
+        self.outputs = planner.expected_outputs(self.instruction)
+        first = f"# Đề bài\n{self.instruction}\n\n# Kế hoạch\n{self.plan.text()}\n\n# Xem trước máy làm việc\n{self.seen.text}"
+        self.talk = Conversation(f"{load('system')}\n\n{load(kind)}",
+                                 image_message(first, self.seen.images) if self.seen.images else {"role": "user", "content": first},
+                                 keep_turns=self.config.keep_turns, keep_images=self.config.keep_images)
+        self.tools = schemas(kind)
+        for _ in range(self.config.max_steps):
+            if self.clock.left() < 10:
+                self.ended = "hết giờ"
+                return
+            if await self.step():
+                return
+        self.ended = "hết số bước"
+
+    async def step(self) -> bool:
+        """One model call and the tools it asks for. True when the run is over."""
+        self.warn_when_late()
+        reply, record = await self.ask()
+        self.talk.add_reply(reply.as_message())
+        if reply.content:
+            self.state.facts.append(reply.content[:1500])
+        if not reply.tool_calls:
+            self.nudged = True
+            self.talk.add({"role": "user", "content": "Hãy gọi công cụ để làm tiếp, hoặc gọi finish nếu mọi yêu cầu đã xong."})
+            return False
+        self.nudged = False
+        summary, images = None, []
+        for n, call in enumerate(reply.tool_calls):
+            if summary is not None:
+                result = ToolResult("Bỏ qua vì finish đã được gọi trước.", ok=False)
+            elif call.name == "finish" and n > 0 and not all_ok:
+                result = ToolResult("Chưa kết thúc: một công cụ gọi cùng lượt bị lỗi. Hãy xử lý rồi gọi finish lại.", ok=False)
+            else:
+                result = await run_tool(call, self.box, self.state, self.llm, self.recorder("read_images"))
+            all_ok = result.ok and (n == 0 or all_ok)
+            if result.done:
+                summary = result.text
+                result.text = "Đã nhận, đang kiểm tra kết quả."
+            text = result.text + self.repeat_warning(call, result)
+            self.log.observe(record, call.id, text + (f"\n[{len(result.images)} ảnh]" if result.images else ""))
+            self.talk.add({"role": "tool", "tool_call_id": call.id, "content": text})
+            images += result.images
+        if images:      # pictures go in one user message after every tool result
+            self.last_images = images[-1:]
+            self.talk.add(image_message("Ảnh từ công cụ vừa gọi, theo đúng thứ tự.", images[-6:]))
+        return summary is not None and await self.finished(summary)
+
+    async def ask(self) -> tuple[Reply, dict]:
+        kind, config, record = self.state.kind, self.config, {}
+
+        def keep(reply: Reply) -> None:
+            record["step"] = self.log.reply(reply, "execute")
+
+        role, effort = getattr(config, f"model_{kind}"), getattr(config, f"reasoning_{kind}")
+        if self.state.decide_next:
+            role, effort = "pro", config.reasoning_decide
+            self.state.decide_next = False
+        # Forcing a tool call and reasoning do not mix well, so reasoning is off when a call is required.
+        choice = "required" if self.nudged else None
+        for attempt in range(3):
+            await self.talk.compact(self.summarise, config.compact_at, force=attempt > 0)
+            try:
+                reply = await self.llm.call(self.talk.messages(), role=role, effort="off" if choice else effort, tools=self.tools,
+                                            tool_choice=choice, on_reply=keep)
+                return reply, record["step"]
+            except ContextTooLong as e:
+                self.logger.warning("ngữ cảnh quá dài, rút gọn lần %d: %s", attempt + 1, str(e)[:200])
+        raise OutOfTime
+
+    async def summarise(self, prompt: str) -> str:
+        reply = await self.llm.call([{"role": "system", "content": "Bạn ghi biên bản công việc chính xác."}, {"role": "user", "content": prompt}],
+                                    role=self.config.model_summary, max_tokens=3000, on_reply=self.recorder("summary"))
+        return reply.content
+
+    def warn_when_late(self) -> None:
+        used = self.log.prompt_tokens + self.log.completion_tokens
+        late = self.clock.elapsed > self.config.soft_deadline or used > self.config.token_cap(self.state.kind)
+        if late and not self.warned:
+            self.warned = True
+            self.state.gate_shown = True        # no time left for a review of the decisions
+            act = "" if self.state.kind == "files" else ("Quyết định nào đã chắc mà CHƯA thực hiện trên phần mềm (duyệt, từ chối, lưu, gửi) thì thực hiện ngay, "
+                                                         "làm trước khi ghi báo cáo. ")
+            self.talk.add({"role": "user", "content": f"SẮP HẾT GIỜ (còn khoảng {int(max(0, self.clock.left()))} giây). Không tìm hiểu thêm. {act}Ghi ngay kết quả tốt nhất "
+                           f"đang có vào {', '.join(self.outputs) or 'phần mềm'} rồi gọi finish."})
+
+    def repeat_warning(self, call, result) -> str:
+        if result.ok:
+            self.recent.clear()
+            return ""
+        self.recent.append(call.name)
+        if len(self.recent) % 3 == 0:
+            self.state.decide_next = True
+            return f"\n[{len(self.recent)} lần lỗi liên tiếp. Dừng cách này, nghĩ lại nguyên nhân và chọn cách khác hẳn.]"
+        return ""
+
+    async def finished(self, summary: str) -> bool:
+        """Step 4. Files are checked by code every time; the reviewer is asked while there is time to act on its answer."""
+        found = await checker.check_files(self.box, self.outputs)
+        issues, source = found.problems, "Kiểm tra bằng mã"
+        if self.state.kind == "screen" and not self.state.ledger and not self.asked_to_act and self.clock.left() > 30:
+            self.asked_to_act = True
+            self.talk.add({"role": "user", "content": "Chưa kết thúc: chưa có lần gọi gui nào đặt commits là true, tức là chưa bấm duyệt, từ chối, lưu hay gửi trên phần mềm. "
+                           "Báo cáo trong tệp không thay cho thao tác. Nếu đề yêu cầu thao tác thì làm ngay cho từng đối tượng và chụp lại để kiểm; "
+                           "nếu đã bấm rồi hoặc đề không yêu cầu thì gọi finish lại." + "".join(f"\n- {p}" for p in found.problems)})
+            return False
+        can_correct = self.corrections < self.config.max_corrections and self.clock.elapsed < self.config.soft_deadline and not self.warned
+        if not issues and can_correct and self.corrections == 0 and self.clock.elapsed < self.config.review_deadline:
+            images = self.last_images if self.state.kind == "screen" else []
+            try:
+                issues = await checker.check_meaning(self.llm, self.instruction, self.seen, self.plan, self.state, found.evidence, summary, images,
+                                                     self.state.facts, self.recorder("review"))
+            except openai.APIError as e:        # the work is done; a failed review must not void it
+                self.logger.warning("không gọi được bước kiểm tra: %s", type(e).__name__)
+            source = "Người kiểm tra độc lập (có thể nhầm)"
+        # A missing file is worth one more try even when late.
+        if issues and (can_correct or (found.problems and self.clock.left() > 60 and self.corrections <= self.config.max_corrections)):
+            self.corrections += 1
+            self.state.decide_next = can_correct
+            self.talk.add({"role": "user", "content": f"{source} nêu:\n" + "\n".join(f"- {i}" for i in issues)
+                           + "\nHãy đối chiếu từng điểm với tài liệu gốc. Điểm nào đúng thì sửa đúng chỗ đó; điểm nào không đúng thì bỏ qua. "
+                           "Không gửi lại thao tác đã gửi. Sau đó gọi finish."})
+            return False
+        self.ended = "xong" if not issues else "xong, còn điểm chưa đạt"
+        self.log.note("system", f"Kết thúc: {self.ended}. {'; '.join(issues)[:1500]}")
+        return True

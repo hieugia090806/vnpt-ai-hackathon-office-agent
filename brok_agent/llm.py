@@ -1,0 +1,272 @@
+"""The only module that talks to the gateway: model choice, reasoning switches, retries and reply parsing."""
+from __future__ import annotations
+
+import asyncio
+import json
+import random
+import re
+import time
+from dataclasses import dataclass, field
+
+import httpx
+import openai
+from openai import AsyncOpenAI
+
+from .config import Clock, Config
+
+RETRYABLE = (openai.RateLimitError, openai.InternalServerError, openai.APIConnectionError)     # includes timeouts
+CONTEXT_HINTS = ("context", "maximum", "too long", "length", "ngữ cảnh")
+
+
+class Pace:
+    """The gateway allows a fixed number of requests per minute for one key (20 when measured on 24/12/2026), shared by
+    all tasks running in parallel. After a 429 every task waits for the next minute instead of retrying blindly."""
+
+    def __init__(self):
+        self.closed_until = 0.0
+
+    def hit(self) -> None:
+        now = time.time()
+        self.closed_until = max(self.closed_until, now - now % 60 + 60 + random.uniform(0.3, 2.0))
+
+    def wait(self) -> float:
+        return max(0.0, self.closed_until - time.time())
+
+
+PACE = Pace()       # one per process on purpose: the quota belongs to the key, not to a task
+
+
+class ContextTooLong(Exception):
+    """The gateway refused the request because the conversation is too big."""
+
+
+class OutOfTime(Exception):
+    """Not enough time left for another call; the run should end with the state it has."""
+
+
+@dataclass
+class ToolCall:
+    id: str
+    name: str
+    arguments: dict
+    error: str | None = None
+
+
+@dataclass
+class Reply:
+    id: str
+    model: str
+    content: str
+    reasoning: str
+    tool_calls: list[ToolCall]
+    finish_reason: str
+    prompt_tokens: int
+    completion_tokens: int
+    effort: str
+    seconds: float
+    raw_calls: list[dict] = field(default_factory=list)
+
+    def as_message(self) -> dict:
+        message = {"role": "assistant", "content": self.content or None}
+        if self.raw_calls:
+            message["tool_calls"] = self.raw_calls
+        elif not self.content:
+            message["content"] = "(trống)"
+        return message
+
+
+def pick_models(names: list[str]) -> dict[str, str]:
+    """Role to full model name. Falls back to the first name so that a renamed model does not break the run."""
+    return {role: next((n for n in names if role in n.lower()), names[0]) for role in ("swift", "pro", "flash")}
+
+
+def parse_arguments(raw: str) -> tuple[dict, str | None]:
+    for text in (raw, re.sub(r",\s*([}\]])", r"\1", raw or "")):
+        try:
+            value = json.loads(text or "{}", strict=False)
+        except ValueError as e:
+            error = str(e)
+            continue
+        return (value, None) if isinstance(value, dict) else ({}, "arguments phải là một object JSON")
+    return {}, f"arguments không phải JSON hợp lệ: {error}"
+
+
+def calls_in_text(content: str, known: set[str]) -> list[dict]:
+    """Models sometimes write a tool call as text instead of using tool_calls."""
+    found = []
+    for block in re.findall(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", content, re.S) or re.findall(r"```(?:json)?\s*(\{.*?\})\s*```", content, re.S):
+        try:
+            data = json.loads(block, strict=False)
+        except ValueError:
+            continue
+        name = data.get("name") if isinstance(data, dict) else None
+        arguments = data.get("arguments", data.get("parameters")) if name in known else None
+        if isinstance(arguments, dict):
+            found.append({"id": f"text_{len(found)}_{int(time.time() * 1000)}", "type": "function",
+                          "function": {"name": name, "arguments": json.dumps(arguments, ensure_ascii=False)}})
+    return found
+
+
+def json_in(text: str) -> dict | None:
+    """The first JSON object in a reply, with or without a code fence."""
+    decoder = json.JSONDecoder(strict=False)
+    for match in re.finditer(r"\{", text or ""):
+        try:
+            value, _ = decoder.raw_decode(text, match.start())
+        except ValueError:
+            continue
+        if isinstance(value, dict):
+            return value
+    return None
+
+
+class Assembled:
+    """The pieces of a streamed answer put together."""
+
+    def __init__(self):
+        self.id = self.model = self.content = self.reasoning = self.finish_reason = ""
+        self.calls: dict[int, dict] = {}
+        self.usage = None
+
+    def add(self, chunk) -> None:
+        self.id = self.id or chunk.id or ""
+        self.model = self.model or chunk.model or ""
+        self.usage = getattr(chunk, "usage", None) or self.usage
+        for choice in chunk.choices[:1]:
+            delta = choice.delta
+            self.finish_reason = choice.finish_reason or self.finish_reason
+            self.content += getattr(delta, "content", None) or ""
+            self.reasoning += getattr(delta, "reasoning_content", None) or getattr(delta, "reasoning", None) or ""
+            for piece in getattr(delta, "tool_calls", None) or []:
+                call = self.calls.setdefault(piece.index, {"id": "", "name": "", "arguments": ""})
+                call["id"] = call["id"] or piece.id or ""
+                call["name"] = call["name"] or piece.function.name or ""
+                call["arguments"] += piece.function.arguments or ""
+
+
+class LLM:
+    def __init__(self, *, base_url: str, api_key: str, models: list[str], config: Config, clock: Clock, logger, client=None):
+        self.config, self.clock, self.logger = config, clock, logger
+        self.models = pick_models(models)
+        # Retries are handled here so that they can see the clock and change model.
+        self.client = client or AsyncOpenAI(base_url=base_url, api_key=api_key, max_retries=0)
+
+    async def close(self) -> None:
+        await self.client.close()
+
+    def request(self, role: str, effort: str, max_tokens: int | None) -> dict:
+        thinking = effort != "off"
+        name = self.models[role]
+        body = {"model": name, "stream": True, "stream_options": {"include_usage": True},
+                "temperature": self.config.temperature_reasoning if thinking else self.config.temperature,
+                "top_p": 0.95 if thinking else 0.8,
+                "max_tokens": max_tokens or (self.config.max_tokens_reasoning if thinking else self.config.max_tokens)}
+        if thinking and "pro" in name.lower():
+            body["reasoning_effort"] = effort
+        elif thinking:
+            body["extra_body"] = {"chat_template_kwargs": {"enable_thinking": True}}
+        return body
+
+    async def call(self, messages: list[dict], *, role: str, effort: str = "off", tools: list[dict] | None = None,
+                   tool_choice: str | None = None, max_tokens: int | None = None, on_reply=None) -> Reply:
+        """One answer from a model. `on_reply` sees every answer received, including a discarded one, so that the
+        trajectory holds each response id. Gateway errors that outlast the retries surface under their own class."""
+        failures, limited, grown = 0, 0, False
+        while True:
+            if self.clock.left() < 8:
+                raise OutOfTime
+            body = self.request(role, effort, max_tokens)
+            if tools:
+                body["tools"] = tools
+                if tool_choice:
+                    body["tool_choice"] = tool_choice
+            if (pause := PACE.wait()) > 0:
+                if pause > self.clock.left() - 20:
+                    raise OutOfTime
+                await asyncio.sleep(pause + random.uniform(0, 1.5))
+            started = time.monotonic()
+            try:
+                response = await self.answer(messages, body)
+            except openai.RateLimitError as e:
+                limited += 1
+                PACE.hit()
+                self.logger.warning("gateway: hết lượt gọi trong phút này, lần %d", limited)
+                if limited >= 8 or self.clock.left() < PACE.wait() + 30:
+                    raise
+                continue
+            except RETRYABLE as e:
+                failures += 1
+                wait = self.wait_before_retry(e, failures)
+                self.logger.warning("gateway: %s, lần %d", type(e).__name__, failures)
+                if failures >= 8 or self.clock.left() < wait + 30:
+                    raise
+                await asyncio.sleep(wait)
+                if isinstance(e, openai.APITimeoutError) or failures >= 3:
+                    role = {"pro": "swift", "swift": "pro", "flash": "swift"}[role]
+                    effort = "off" if isinstance(e, openai.APITimeoutError) else effort
+                continue
+            except openai.BadRequestError as e:
+                text = str(e).lower()
+                if any(hint in text for hint in CONTEXT_HINTS) and "virtual key" not in text:
+                    raise ContextTooLong(str(e)) from e
+                if effort != "off" or tool_choice:      # an unsupported switch: ask again in the plainest form
+                    effort, tool_choice = "off", None
+                    continue
+                raise
+            reply = self.parse(response, effort, time.monotonic() - started, tools)
+            if on_reply:
+                on_reply(reply)
+            if reply.finish_reason == "length" and not reply.tool_calls and not reply.content.strip() and not grown:
+                # Reasoning used up all the room: leave it out and allow a longer answer.
+                grown, effort, max_tokens = True, "off", self.config.max_tokens * 2
+                continue
+            return reply
+
+    async def answer(self, messages: list[dict], body: dict):
+        """Collect a streamed answer. Streaming shows early that a request is stuck in the gateway's queue, which happens
+        now and then and would otherwise cost the whole call timeout."""
+        silent = httpx.Request("POST", "http://gateway")
+        room = max(5.0, min(self.config.call_timeout, self.clock.left() - 3))
+        answer = Assembled()
+        try:
+            loop = asyncio.get_running_loop()
+            end = loop.time() + room
+            async with asyncio.timeout(min(room, self.config.stall_timeout)) as limit:
+                stream = await self.client.chat.completions.create(messages=messages, timeout=room, **body)
+                async for chunk in stream:
+                    limit.reschedule(min(end, loop.time() + self.config.stall_timeout))
+                    answer.add(chunk)
+        except TimeoutError as e:
+            raise openai.APITimeoutError(silent) from e
+        except httpx.HTTPError as e:        # the connection broke in the middle of an answer
+            raise openai.APIConnectionError(request=silent) from e
+        if not answer.finish_reason:
+            raise openai.APIConnectionError(message="câu trả lời bị ngắt giữa chừng", request=silent)
+        return answer
+
+    def wait_before_retry(self, error: Exception, failures: int) -> float:
+        header = getattr(getattr(error, "response", None), "headers", {}).get("retry-after")
+        try:
+            return min(30.0, float(header))
+        except (TypeError, ValueError):
+            return min(20.0, 2.0 ** failures) * random.uniform(0.8, 1.2)
+
+    def parse(self, response: Assembled, effort: str, seconds: float, tools: list[dict] | None) -> Reply:
+        content, reasoning = response.content, response.reasoning
+        if "</think>" in content:
+            thought, _, content = content.rpartition("</think>")
+            reasoning = reasoning or thought.replace("<think>", "").strip()
+        raw = [{"id": c["id"] or f"call_{n}_{int(time.time() * 1000)}", "type": "function",
+                "function": {"name": c["name"], "arguments": c["arguments"] or "{}"}} for n, c in sorted(response.calls.items())]
+        if not raw and tools and content:
+            raw = calls_in_text(content, {t["function"]["name"] for t in tools})
+        calls = []
+        for item in raw:
+            arguments, error = parse_arguments(item["function"]["arguments"])
+            if error:       # history must hold valid JSON or later requests may be refused
+                item["function"]["arguments"] = "{}"
+            calls.append(ToolCall(item["id"], item["function"]["name"], arguments, error))
+        usage = response.usage
+        return Reply(id=response.id, model=response.model, content=content.strip(), reasoning=reasoning, tool_calls=calls,
+                     finish_reason=response.finish_reason, prompt_tokens=getattr(usage, "prompt_tokens", 0) or 0,
+                     completion_tokens=getattr(usage, "completion_tokens", 0) or 0, effort=effort, seconds=seconds, raw_calls=raw)

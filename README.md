@@ -1,11 +1,70 @@
 # Brok Assistant: AI agent xử lý office tasks
 
+**Official Agent version 1.0 (v1.0)**
+
 A bilingual (Vietnamese–English) AI agent that plans, executes and checks office tasks, built for VNPT AI Hackathon 2026, Track 2: The Builder.
 
 > [!NOTE]
-> Đây là cấu trúc **đề xuất, chưa chốt**. Repo chưa có code. Các thư mục code bên dưới chỉ được tạo khi đội duyệt thiết kế. Tài liệu nằm trong [docs/](docs/README.md).
+> Đây là bản chính thức đầu tiên. Kết quả đã đo và phần chưa thử nằm ở mục [Đã thử đến đâu](#đã-thử-đến-đâu).
 
 ![Toàn cảnh agent: máy của đội, gateway VNPT và container của từng bài](docs/images/tong-quan.png)
+
+## Chạy agent
+
+Cần bộ kit của ban tổ chức (tải ở portal), Docker, Python 3.12 và `.env.team` trong thư mục kit. Agent không cần thêm thư viện nào ngoài `harbor==0.27.0` mà kit đã cài.
+
+```bash
+cd <thư mục kit>
+ln -s <thư mục repo>/brok_agent brok_agent        # để kit tìm thấy agent
+
+# Thử một bài mẫu (bài mẫu có chấm điểm)
+track2 run -p tasks/examples/<tên bài> --agent-import-path brok_agent.agent:BrokAgent -o jobs --job-name thu1
+
+# Xem điểm, thời gian, token
+python <thư mục repo>/scripts/summary.py jobs/thu1
+```
+
+Chạy cả 100 bài rồi đóng gói để nộp:
+
+```bash
+track2 batch run --batch-id b0001 --agent-import-path brok_agent.agent:BrokAgent -n 2
+track2 submit pack b0001
+```
+
+- Mỗi `batch-id` chỉ dùng một lần. Không mở ra sửa file ZIP, sửa là 0 điểm.
+- **Giữ `-n 2`.** Cổng VNPT chỉ nhận khoảng 20 lượt gọi mỗi phút cho một khóa (đo ngày 24/12/2026). Chạy nhiều bài song song hơn chỉ làm các bài phải chờ nhau và dễ hết 10 phút.
+- Đổi cấu hình khi thử: thêm `--ak tên=giá_trị`, ví dụ `--ak model_files=pro`. Danh sách nằm trong `brok_agent/config.py`.
+
+Kiểm thử không cần Docker và không gọi mô hình:
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+## Đã thử đến đâu
+
+Chạy thật với mô hình VNPT ngày 24/12/2026, mỗi bài một lần với bản mới nhất của phần liên quan:
+
+| Bài | Loại | Kết quả | Thời gian | Token |
+| --- | --- | --- | --- | --- |
+| Mẫu `d1.tra-cuu-doanh-so` | web | 1.0 | 451 s | 433 nghìn |
+| Mẫu `d2.tra-nhieu-ma` | Excel | 1.0 | 61 s | 24 nghìn |
+| Mẫu `d3.chuyen-du-lieu-cu` | tệp | 1.0 | 126 s | 156 nghìn |
+| Mẫu `d6.huy-doi-don` | web | 1.0 | 204 s | 208 nghìn |
+| Công khai `d4.xem-bao-cao` | màn hình | làm xong, không có bộ chấm | 408 s | 181 nghìn |
+| Công khai `d2.duyet-chi-quy` | màn hình | làm xong, không có bộ chấm | 406 s | 236 nghìn |
+| 3 ảnh hóa đơn tự tạo | ảnh | đúng cả 3 | 68 s | 29 nghìn |
+
+Lần đầu bài `d1.tra-cuu-doanh-so` chỉ được 0.375, vì agent bỏ sót phiếu hoàn tiền của tháng trước lập sau ngày khóa sổ. Bản 1.0 đã sửa bằng lời hướng dẫn chung, không ghi đáp án riêng cho bài nào.
+
+Chưa thử, hoặc chưa đủ để kết luận:
+
+- Hai bài mẫu `d4` và `d5`: chưa chạy vì môi trường thử thiếu tệp đính kèm.
+- Loại màn hình desktop qua `http://gui.local:8000`: mới chạy một phần, chưa có lần nào xong trọn vẹn.
+- Chạy đủ 100 bài bằng `track2 batch run` và đóng gói bằng `track2 submit pack`.
+- Bước cài thư viện khi bắt đầu bài, vì mạng của máy thử không cho container tải về; máy thử dùng ảnh có sẵn thư viện.
+- Mô hình Pro đôi lúc treo hơn 30 giây. Agent sẽ tự chuyển sang Swift, nhưng bài màn hình có thể chậm hoặc kém chính xác hơn.
 
 ## Cấu trúc thư mục
 
@@ -13,32 +72,29 @@ A bilingual (Vietnamese–English) AI agent that plans, executes and checks offi
 vnpt-ai-hackathon-office-agent/
 ├── brok_agent/            code của agent, phần đội nộp
 │   ├── agent.py           lớp BrokAgent, vòng lặp 5 bước
-│   ├── planner.py         hiểu đề và lập kế hoạch
-│   ├── checker.py         kiểm tra kết quả
-│   ├── llm.py             gọi gateway VNPT
-│   ├── trajectory.py      ghi nhật ký trajectory.json
-│   ├── config.py          trần thời gian, token, số lần sửa
+│   ├── planner.py         xem trước máy làm việc và lập kế hoạch
+│   ├── checker.py         kiểm tra kết quả bằng mã và bằng người đọc thứ hai
+│   ├── conversation.py    lịch sử hội thoại, bỏ ảnh cũ, rút gọn khi dài
+│   ├── llm.py             gọi gateway VNPT, thử lại, chờ khi hết lượt
+│   ├── trajectory.py      ghi trajectory.json sau mỗi lượt gọi
+│   ├── config.py          trần thời gian, token, chọn mô hình
 │   ├── prompts/           lời hướng dẫn cho mô hình
+│   ├── container/brok.py  chương trình phụ chép vào container của bài
 │   └── tools/             9 công cụ của agent
 │       ├── shell.py       run_command, run_python
 │       ├── documents.py   read_document, write_output
-│       ├── images.py      view_image
+│       ├── images.py      view_image, read_images
 │       ├── web.py         http_request
-│       └── screen.py      gui_screenshot, gui_action
-├── practice_tasks/        bài tập đội tự viết, nhất là bài màn hình
+│       └── screen.py      gui
 ├── tests/                 kiểm thử từng module, không gọi mô hình
-├── scripts/               lệnh chạy và tổng hợp kết quả
-├── docs/                  tài liệu của đội
-│   ├── README.md          mục lục tài liệu
-│   ├── design/            bản thiết kế PDF, Việt và Anh
-│   ├── diagrams/          sơ đồ draw.io và bản PDF
-│   ├── report/            báo cáo kỹ thuật, tối đa 5 trang
-│   └── images/            hình dùng trong README
+├── scripts/summary.py     tổng hợp điểm, thời gian, token
+├── docs/                  thiết kế PDF, sơ đồ draw.io, chỗ cho báo cáo kỹ thuật
+├── requirements.txt       phiên bản harbor của bộ kit
 ├── .gitignore             chặn khóa, bộ kit và kết quả chạy
 └── README.md
 ```
 
-Công cụ thứ 9 là `finish`. Nó chỉ báo đã làm xong, nên `agent.py` xử lý luôn. Tên file trong `tools/` là gợi ý.
+Công cụ thứ 9 là `finish`: nó báo đã làm xong, rồi `agent.py` cho kiểm tra lại.
 
 ## Mỗi phần nối với nhau thế nào
 
@@ -58,20 +114,6 @@ flowchart LR
 
 Chỉ `llm.py` được gọi gateway.
 
-## Chia việc
-
-Mỗi gói viết và thử riêng được. Bảng xếp theo thứ tự nên làm, đội tự điền tên.
-
-| Thứ tự | Gói việc | File | Người làm |
-| --- | --- | --- | --- |
-| 1 | Gọi mô hình và nhật ký | `llm.py`, `trajectory.py`, `config.py` | |
-| 2 | Vòng lặp và kế hoạch | `agent.py`, `planner.py`, `prompts/` | |
-| 3 | Công cụ file và ảnh | `tools/shell.py`, `documents.py`, `images.py` | |
-| 4 | Công cụ web | `tools/web.py` | |
-| 5 | Công cụ màn hình | `tools/screen.py`, `practice_tasks/` | |
-| 6 | Kiểm tra | `checker.py`, `tests/` | |
-| Song song | Chạy thử và báo cáo | `scripts/`, `docs/` | |
-
 ## Không đưa lên GitHub
 
 | Thứ | Lý do |
@@ -84,6 +126,6 @@ Mỗi gói viết và thử riêng được. Bảng xếp theo thứ tự nên l
 
 ## Cách làm chung
 
-1. Tạo nhánh riêng cho mỗi gói việc, ví dụ `feature/llm`.
+1. Tạo nhánh riêng cho mỗi gói việc, ví dụ `feature/screen`.
 2. Mở pull request vào `main` và nhờ một người khác đọc.
 3. Muốn góp ý cấu trúc thì mở Issue.

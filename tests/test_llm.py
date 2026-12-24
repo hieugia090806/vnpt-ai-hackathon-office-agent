@@ -1,0 +1,109 @@
+import asyncio
+
+import openai
+import pytest
+
+from brok_agent.config import Clock, Config
+from brok_agent.llm import ContextTooLong, OutOfTime, json_in, parse_arguments, pick_models
+
+from .conftest import MODELS, answer, gateway_error
+
+ASK = [{"role": "user", "content": "xin chào"}]
+TOOLS = [{"type": "function", "function": {"name": "run_python", "parameters": {}}}]
+
+
+def test_models_are_matched_by_role_and_survive_a_rename():
+    assert pick_models(MODELS)["pro"].endswith("v-pro")
+    assert pick_models(["ten-moi"]) == {"swift": "ten-moi", "pro": "ten-moi", "flash": "ten-moi"}
+
+
+async def test_a_429_is_retried(make_llm):
+    llm, client = make_llm(gateway_error(openai.RateLimitError, 429), answer("xong"))
+    assert (await llm.call(ASK, role="swift")).content == "xong"
+    assert len(client.requests) == 2
+
+
+@pytest.mark.parametrize("kind, status", [(openai.InternalServerError, 503), (openai.RateLimitError, 429), (openai.APIConnectionError, 0)])
+async def test_lasting_gateway_errors_keep_their_class(make_llm, kind, status):
+    llm, _ = make_llm(*[gateway_error(kind, status) for _ in range(20)])
+    with pytest.raises(kind) as caught:
+        await llm.call(ASK, role="swift")
+    assert type(caught.value) is kind       # the kit compares exact class names
+
+
+async def test_a_timeout_moves_to_another_model(make_llm):
+    llm, client = make_llm(gateway_error(openai.APITimeoutError), answer("xong"))
+    await llm.call(ASK, role="pro", effort="medium")
+    assert [r["model"][-5:] for r in client.requests] == ["v-pro", "swift"]
+    assert "reasoning_effort" not in client.requests[1]
+
+
+async def test_too_long_is_told_apart_from_other_bad_requests(make_llm):
+    llm, _ = make_llm(gateway_error(openai.BadRequestError, 400, "maximum context length is 65536 tokens"))
+    with pytest.raises(ContextTooLong):
+        await llm.call(ASK, role="swift")
+
+
+async def test_reasoning_that_uses_all_the_room_is_asked_again_without_it(make_llm):
+    llm, client = make_llm(answer("", finish="length"), answer("xong"))
+    seen = []
+    assert (await llm.call(ASK, role="pro", effort="medium", on_reply=seen.append)).content == "xong"
+    assert "reasoning_effort" not in client.requests[1]
+    assert len(seen) == 2       # discarded answers are recorded too
+
+
+async def test_no_call_starts_when_time_is_up(make_llm):
+    llm, client = make_llm(answer("xong"))
+    llm.clock = Clock(Config(hard_deadline=5))
+    with pytest.raises(OutOfTime):
+        await llm.call(ASK, role="swift")
+    assert not client.requests
+
+
+async def test_reasoning_switches_per_model(make_llm):
+    llm, client = make_llm(answer("a"), answer("b"), answer("c"))
+    await llm.call(ASK, role="pro", effort="low")
+    await llm.call(ASK, role="swift", effort="low")
+    await llm.call(ASK, role="swift")
+    assert client.requests[0]["reasoning_effort"] == "low"
+    assert client.requests[1]["extra_body"] == {"chat_template_kwargs": {"enable_thinking": True}}
+    assert "extra_body" not in client.requests[2]
+
+
+async def test_a_tool_call_written_as_text_is_understood(make_llm):
+    llm, _ = make_llm(answer('<tool_call>{"name": "run_python", "arguments": {"code": "print(1)"}}</tool_call>'))
+    reply = await llm.call(ASK, role="swift", tools=TOOLS)
+    assert reply.tool_calls[0].arguments == {"code": "print(1)"}
+
+
+async def test_broken_arguments_do_not_stay_in_the_history(make_llm):
+    llm, _ = make_llm(answer("", ("run_python", '{"code": "print(')))
+    reply = await llm.call(ASK, role="swift", tools=TOOLS)
+    assert reply.tool_calls[0].error
+    assert reply.raw_calls[0]["function"]["arguments"] == "{}"
+
+
+def test_json_helpers():
+    assert parse_arguments('{"a": [1, 2,],}') == ({"a": [1, 2]}, None)
+    assert json_in('Kết quả {sai} rồi\n```json\n{"pass": true}\n```') == {"pass": True}
+    assert json_in("không có gì") is None
+
+
+async def test_a_silent_gateway_is_given_up_early(make_llm):
+    llm, client = make_llm(answer("xong"), config=Config(stall_timeout=0.05))
+    create, asked = client.chat.completions.create, []
+
+    async def slow_pro(**request):
+        asked.append(request["model"][-5:])
+        if "pro" in request["model"]:
+            await asyncio.Event().wait()
+        return await create(**request)
+
+    client.chat.completions.create = slow_pro
+    assert (await llm.call(ASK, role="pro")).content == "xong"
+    assert asked == ["v-pro", "swift"]
+
+
+async def test_an_answer_cut_in_the_middle_is_asked_again(make_llm):
+    llm, client = make_llm(answer("nửa", finish=None), answer("xong"))
+    assert (await llm.call(ASK, role="swift")).content == "xong"
