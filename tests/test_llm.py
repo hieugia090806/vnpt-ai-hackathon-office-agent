@@ -31,11 +31,11 @@ async def test_lasting_gateway_errors_keep_their_class(make_llm, kind, status):
     assert type(caught.value) is kind       # the kit compares exact class names
 
 
-async def test_a_timeout_moves_to_another_model(make_llm):
-    llm, client = make_llm(gateway_error(openai.APITimeoutError), answer("xong"))
+async def test_a_second_timeout_moves_to_another_model(make_llm):
+    llm, client = make_llm(gateway_error(openai.APITimeoutError), gateway_error(openai.APITimeoutError), answer("xong"))
     await llm.call(ASK, role="pro", effort="medium")
-    assert [r["model"][-5:] for r in client.requests] == ["v-pro", "swift"]
-    assert "reasoning_effort" not in client.requests[1]
+    assert [r["model"][-5:] for r in client.requests] == ["v-pro", "v-pro", "swift"]
+    assert "reasoning_effort" not in client.requests[2]
 
 
 async def test_too_long_is_told_apart_from_other_bad_requests(make_llm):
@@ -101,7 +101,7 @@ async def test_a_silent_gateway_is_given_up_early(make_llm):
 
     client.chat.completions.create = slow_pro
     assert (await llm.call(ASK, role="pro")).content == "xong"
-    assert asked == ["v-pro", "swift"]
+    assert asked == ["v-pro", "v-pro", "swift"]
 
 
 async def test_an_answer_cut_in_the_middle_is_asked_again(make_llm):

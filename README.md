@@ -54,6 +54,7 @@ Chạy thật với mô hình VNPT ngày 24/12/2026, mỗi bài một lần vớ
 | Mẫu `d6.huy-doi-don` | web | 1.0 | 204 s | 208 nghìn |
 | Công khai `d4.xem-bao-cao` | màn hình | làm xong, không có bộ chấm | 408 s | 181 nghìn |
 | Công khai `d2.duyet-chi-quy` | màn hình | làm xong, không có bộ chấm | 406 s | 236 nghìn |
+| Công khai `d6.duyet-nghi-phep` (quy chế tự viết thay bản gốc) | desktop | đúng cả 2 đơn | 485 s | 469 nghìn |
 | 3 ảnh hóa đơn tự tạo | ảnh | đúng cả 3 | 68 s | 29 nghìn |
 
 Lần đầu bài `d1.tra-cuu-doanh-so` chỉ được 0.375, vì agent bỏ sót phiếu hoàn tiền của tháng trước lập sau ngày khóa sổ. Bản 1.0 đã sửa bằng lời hướng dẫn chung, không ghi đáp án riêng cho bài nào.
@@ -61,10 +62,10 @@ Lần đầu bài `d1.tra-cuu-doanh-so` chỉ được 0.375, vì agent bỏ só
 Chưa thử, hoặc chưa đủ để kết luận:
 
 - Hai bài mẫu `d4` và `d5`: chưa chạy vì môi trường thử thiếu tệp đính kèm.
-- Loại màn hình desktop qua `http://gui.local:8000`: mới chạy một phần, chưa có lần nào xong trọn vẹn.
-- Chạy đủ 100 bài bằng `track2 batch run` và đóng gói bằng `track2 submit pack`.
+- Bài màn hình desktop nhiều đối tượng: bài 2 đơn đã mất hơn 8 phút trên giới hạn 10 phút, nên bài nhiều đơn hơn dễ hết giờ.
+- Chạy đủ 100 bài bằng `track2 batch run`.
 - Bước cài thư viện khi bắt đầu bài, vì mạng của máy thử không cho container tải về; máy thử dùng ảnh có sẵn thư viện.
-- Mô hình Pro đôi lúc treo hơn 30 giây. Agent sẽ tự chuyển sang Swift, nhưng bài màn hình có thể chậm hoặc kém chính xác hơn.
+- Mô hình Pro đôi lúc treo. Sau 25 giây im lặng agent gọi lại, lần thứ hai thì chuyển sang Swift, nên bài màn hình có thể chậm hoặc kém chính xác hơn.
 
 ## Cấu trúc thư mục
 

@@ -15,6 +15,6 @@ Cách làm
 Kết quả
 - Tên tệp, khóa JSON, kiểu dữ liệu, định dạng ngày, tên cột đúng từng ký tự như đề. JSON ghi bằng json.dump(..., ensure_ascii=False). Số tiền là số nguyên, không dấu chấm. Trường đề cho phép null thì ghi null, không ghi chuỗi "null".
 - Sửa file Excel: mở bản gốc bằng openpyxl, chỉ ghi đúng các ô được yêu cầu, lưu sang /app/output.
-- Ghi tệp kết quả sớm rồi hoàn thiện. Trước khi gọi finish: đọc lại kết quả, đối chiếu từng yêu cầu và từng điều cấm của đề.
+- Ghi tệp kết quả sớm rồi hoàn thiện. Trước khi gọi finish: đọc lại kết quả MỘT lần, đối chiếu từng yêu cầu và từng điều cấm của đề. Điểm nào đã kiểm và đúng thì không kiểm lại; bộ kiểm tra độc lập sẽ xem lại sau finish.
 
 Mỗi lượt hãy gọi công cụ. Khi có dữ kiện quan trọng, ghi ngắn gọn vào phần trả lời kèm lời gọi, vì kết quả cũ và ảnh cũ sẽ bị rút gọn. Xong việc thì gọi finish, báo cáo tối đa 10 dòng: kết quả và căn cứ chính, kể cả cách xử lý các khoản nằm ở ranh giới.

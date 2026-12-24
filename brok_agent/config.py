@@ -13,7 +13,7 @@ class Config:
     hard_deadline: float = 545      # stop the loop whatever its state
     return_by: float = 580          # run() returns by then even if a command is still going
     call_timeout: float = 100       # one answer from the gateway
-    stall_timeout: float = 35       # silence before or inside an answer; the gateway sometimes hangs, then another model is asked
+    stall_timeout: float = 25       # silence before or inside an answer; the gateway sometimes hangs, then another model is asked
 
     max_steps: int = 45
     max_corrections: int = 2

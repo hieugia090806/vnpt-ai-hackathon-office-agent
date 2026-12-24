@@ -196,12 +196,12 @@ class LLM:
                 continue
             except RETRYABLE as e:
                 failures += 1
-                wait = self.wait_before_retry(e, failures)
+                wait = 0.0 if isinstance(e, openai.APITimeoutError) else self.wait_before_retry(e, failures)
                 self.logger.warning("gateway: %s, lần %d", type(e).__name__, failures)
                 if failures >= 8 or self.clock.left() < wait + 30:
                     raise
                 await asyncio.sleep(wait)
-                if isinstance(e, openai.APITimeoutError) or failures >= 3:
+                if failures >= 2:      # one stall is usually chance, so the same model gets a second try
                     role = {"pro": "swift", "swift": "pro", "flash": "swift"}[role]
                     effort = "off" if isinstance(e, openai.APITimeoutError) else effort
                 continue
