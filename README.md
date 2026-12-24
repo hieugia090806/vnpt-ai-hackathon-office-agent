@@ -3,7 +3,7 @@
 A bilingual (Vietnamese–English) AI agent that plans, executes and checks office tasks, built for VNPT AI Hackathon 2026, Track 2: The Builder.
 
 > [!NOTE]
-> Đây là cấu trúc **đề xuất, chưa chốt**. Repo chưa có code. Các thư mục bên dưới chỉ được tạo khi đội duyệt thiết kế.
+> Đây là cấu trúc **đề xuất, chưa chốt**. Repo chưa có code. Các thư mục code bên dưới chỉ được tạo khi đội duyệt thiết kế. Tài liệu nằm trong [docs/](docs/README.md).
 
 ![Toàn cảnh agent: máy của đội, gateway VNPT và container của từng bài](docs/images/tong-quan.png)
 
@@ -28,7 +28,12 @@ vnpt-ai-hackathon-office-agent/
 ├── practice_tasks/        bài tập đội tự viết, nhất là bài màn hình
 ├── tests/                 kiểm thử từng module, không gọi mô hình
 ├── scripts/               lệnh chạy và tổng hợp kết quả
-├── docs/                  thiết kế và báo cáo kỹ thuật
+├── docs/                  tài liệu của đội
+│   ├── README.md          mục lục tài liệu
+│   ├── design/            bản thiết kế PDF, Việt và Anh
+│   ├── diagrams/          sơ đồ draw.io và bản PDF
+│   ├── report/            báo cáo kỹ thuật, tối đa 5 trang
+│   └── images/            hình dùng trong README
 ├── .gitignore             chặn khóa, bộ kit và kết quả chạy
 └── README.md
 ```
