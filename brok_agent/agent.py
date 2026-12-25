@@ -257,13 +257,16 @@ class Run:
             except (openai.APIError, OutOfTime, TimeoutError) as e:        # the work is done; a failed review must not void it
                 self.logger.warning("không gọi được bước kiểm tra: %s", type(e).__name__)
             source = "Người kiểm tra độc lập (có thể nhầm)"
-        if can_correct and self.corrections == 0:
-            issues = issues + found.odd
+        odd = found.odd if can_correct and self.corrections == 0 else []
         # A missing file is worth one more try even when late.
-        if issues and (can_correct or (found.problems and self.clock.left() > 60 and self.corrections <= self.config.max_corrections)):
+        if odd or issues and (can_correct or (found.problems and self.clock.left() > 60 and self.corrections <= self.config.max_corrections)):
             self.corrections += 1
-            self.state.decide_next = can_correct
-            self.talk.add({"role": "user", "content": f"{source} nêu:\n" + "\n".join(f"- {i}" for i in issues)
+            self.state.decide_next = can_correct and bool(issues)
+            odd = "Khác với mẫu của đề, cần sửa:\n" + "\n".join(f"- {o}" for o in odd) + "\n\n" if odd else ""
+            if not issues:
+                self.talk.add({"role": "user", "content": odd + "Sửa xong thì gọi finish, không cần kiểm lại phần khác."})
+                return False
+            self.talk.add({"role": "user", "content": odd + f"{source} nêu:\n" + "\n".join(f"- {i}" for i in issues)
                            + "\nHãy đối chiếu từng điểm với tài liệu gốc. Điểm nào tài liệu gốc xác nhận thì sửa đúng chỗ đó; điểm nào trái với câu chữ của tài liệu gốc, hoặc không có câu nào ủng hộ, thì GIỮ NGUYÊN kết quả. "
                            "Không gửi lại thao tác đã gửi. Sau đó gọi finish."})
             return False

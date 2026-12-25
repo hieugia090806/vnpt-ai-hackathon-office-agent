@@ -1294,7 +1294,8 @@ def odd_things(a):
                     other = [c for c in codes(inner) if re.fullmatch(r"[A-Z]{2,}-[\w-]*\d[\w-]*", c) and not c.startswith(samples[key])]
                     if other:
                         odd.append(f"{name}: mẫu trong đề ghi mã \"{samples[key]}...\" cho \"{key}\", nhưng kết quả có {', '.join(other[:5])}. "
-                                   f"Đề không nói phải ghi loại mã này thì bỏ khỏi báo cáo (việc đã làm vẫn giữ).")
+                                   f"Mẫu của đề là chuẩn: bỏ các mã này khỏi \"{key}\", các thay đổi đã làm vẫn giữ. "
+                                   f"Chỉ để lại khi chính ĐỀ BÀI (không phải tài liệu kèm) có câu bảo ghi loại mã này vào báo cáo.")
                 walk(inner, name)
         elif isinstance(value, list):
             for inner in value:
