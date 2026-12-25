@@ -85,6 +85,8 @@ class State:
     held_reason: str = ""
     facts: list[str] = field(default_factory=list)
     warned_points: set[str] = field(default_factory=set)
+    last_place: tuple | None = None         # where the last screen call clicked first, and how many calls in a row did so
+    same_place: int = 0
     single_looks: int = 0           # screen calls in a row that looked at one page only
     readings: dict[str, str] = field(default_factory=dict)
     seen_points: dict[str, str] = field(default_factory=dict)      # cut-out of the screen under a click: what is there

@@ -87,6 +87,18 @@ CLIPPED = (" Chữ vừa gõ dài hơn bề rộng ô thì ô chỉ hiện một
            "Muốn chắc thì bấm vào ô, key home rồi chụp để xem đoạn đầu. fill đã tự xóa chữ cũ.")
 
 
+STUCK = ("\n[{n} lần gọi liền đều bấm vào cùng một chỗ {point}. Dừng lại: đọc kỹ ảnh xem có phải nó đã đúng từ trước không (ô hẹp chỉ hiện một đoạn chữ, "
+         "trạng thái đã đổi, trang đã tải xong). Nếu đã đúng thì làm bước tiếp theo; nếu chưa thì đổi cách khác hẳn.]")
+
+
+def stuck_note(state: State, steps: list[dict]) -> str:
+    """The same spot clicked call after call: the model has misread the picture and would go on until time runs out."""
+    first = next(((round(a["x"] / 10), round(a["y"] / 10)) for a in steps if "x" in a and "y" in a and a.get("type") != "scroll"), None)
+    state.same_place = state.same_place + 1 if first and first == state.last_place else 1
+    state.last_place = first
+    return STUCK.format(n=state.same_place, point=[first[0] * 10, first[1] * 10]) if first and state.same_place >= 4 else ""
+
+
 def pace_note(state: State, actions: list[dict]) -> str:
     """The model tends to look at one page per call and then runs out of time; it is told so every third time in a row."""
     kinds = [a.get("type") for a in actions if isinstance(a, dict)]
@@ -133,5 +145,6 @@ async def gui(box: Container, state: State, actions=None, note: str = "", zoom=N
     if commits:
         state.ledger.append(f"màn hình {json.dumps(actions, ensure_ascii=False)[:600]} | {note[:400]} -> {'đã bấm' if done['ok'] else 'có lỗi'}")
     tip = CLIPPED if any(a.get("type") in ("fill", "type") and len(str(a.get("text") or "")) >= 25 for a in steps) else ""
+    tip += stuck_note(state, steps)
     tip += pace_note(state, steps) if done["ok"] and not commits else ""
     return ToolResult(done["text"] + under + tip, done["ok"], await box.images(done.get("images", [])))

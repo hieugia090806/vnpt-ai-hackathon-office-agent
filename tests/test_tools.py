@@ -288,3 +288,10 @@ def test_the_first_commit_stops_at_its_picture():
 
 def test_back_is_understood():
     assert brok.normalise({"type": "back"}, (1280, 720), "permille") == {"type": "key", "keys": ["alt", "left"]}
+
+
+async def test_clicking_the_same_place_again_and_again_is_pointed_out():
+    state = State(Config(), kind="screen", gate_shown=True)
+    texts = [(await screen.gui(Screen(), state, [{"type": "click", "point": [880, 792]}, {"type": "screenshot"}], commits=True)).text for _ in range(4)]
+    assert "cùng một chỗ" not in texts[2] and "cùng một chỗ" in texts[3]
+    assert "cùng một chỗ" not in (await screen.gui(Screen(), state, [{"type": "click", "point": [100, 792]}], commits=True)).text
