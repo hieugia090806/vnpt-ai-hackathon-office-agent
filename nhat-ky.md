@@ -308,3 +308,8 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 
 - **Chuyện gì:** mục menu bên trái có chữ "Duyệt" nên bị coi là nút ghi, agent bị chặn ba lần và mất khoảng một phút.
 - **Đã sửa:** phân biệt menu với nút; mỗi chỗ chỉ cảnh báo một lần, gọi lại y như cũ thì cho qua.
+
+### 46. Tin số dư chốt đầu ngày, bỏ qua khoản thu trong ngày (25/12/2026) · Đang chạy thử
+
+- **Chuyện gì:** agent xem đủ hóa đơn và khoản thu cho khách thứ nhất, còn khách thứ hai thì dùng luôn số dư đầu ngày, nên từ chối nhầm một đơn.
+- **Đã sửa:** bước rà trước khi ghi nay yêu cầu tính lại từ giao dịch gốc và xem đủ các loại trang cho mọi đối tượng.
