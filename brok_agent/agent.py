@@ -98,6 +98,7 @@ class Run:
         self.recent: list[str] = []
         self.last_images: list[bytes] = []
         self.warned = self.nudged = self.asked_to_act = False
+        self.last_call, self.same = None, 0
 
     async def go(self) -> None:
         try:
@@ -174,7 +175,8 @@ class Run:
             if result.done:
                 summary = result.text
                 result.text = "Đã nhận, đang kiểm tra kết quả."
-            text = result.text + self.repeat_warning(call, result)
+            warning = self.repeat_warning(call, result)      # may empty the text of a repeated call
+            text = result.text + warning
             self.log.observe(record, call.id, text + (f"\n[{len(result.images)} ảnh]" if result.images else ""))
             self.talk.add({"role": "tool", "tool_call_id": call.id, "content": text})
             images += result.images
@@ -222,6 +224,15 @@ class Run:
                            f"đang có vào {', '.join(self.outputs) or 'phần mềm'} rồi gọi finish."})
 
     def repeat_warning(self, call, result) -> str:
+        same = (call.name, json.dumps(call.arguments, sort_keys=True, ensure_ascii=False, default=str), result.text)
+        self.same = self.same + 1 if same == self.last_call else 1
+        self.last_call = same
+        if self.same > 1 and not result.images and not result.done:
+            # The model is going round in circles. The same text once more would only pull it further in, so it is left out.
+            self.state.decide_next = True
+            result.text = ""
+            return (f"Lần gọi này GIỐNG HỆT lần trước và kết quả không đổi (đã {self.same} lần), nên không chép lại. Dữ liệu đã có ở trên. "
+                    "KHÔNG gọi lại lần nữa: hãy nêu ngắn gọn điều đã biết, rồi làm bước KHÁC tiếp theo để hoàn thành đề (tính, ghi lên phần mềm, ghi tệp kết quả).")
         if result.ok:
             self.recent.clear()
             return ""

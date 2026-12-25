@@ -185,3 +185,13 @@ def test_an_objection_needs_a_real_quote():
     assert checker.supported({"issue": "sai", "quote": "chỉ dùng các gói gắn liền theo chuỗi goi_cha"}, given)
     assert not checker.supported({"issue": "sai", "quote": "phải áp dụng mọi gói theo thứ tự thời gian"}, given)
     assert not checker.supported({"issue": "sai"}, given)
+
+
+async def test_the_same_call_again_is_not_fed_back(make_run):
+    look = answer("", ("run_command", {"command": "cat /app/files/so.txt"}))
+    run, client = await make_run(PLAN, look, look, look, answer("", WRITE), answer("", ("finish", {"summary": "xong"})), PASS)
+    await run.go()
+    seen = [r["content"] for s in saved(run)["steps"] for r in (s.get("observation") or {}).get("results", [])]
+    assert "2\n3" in seen[0] and "GIỐNG HỆT" not in seen[0]
+    assert all("GIỐNG HỆT" in text and "2\n3" not in text for text in seen[1:3])
+    assert run.ended == "xong"

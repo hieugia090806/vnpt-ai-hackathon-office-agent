@@ -325,3 +325,25 @@ async def test_a_commit_that_misses_the_button_is_stopped_once():
     assert (await screen.gui(Seen(), state, send, commits=True, llm=Eyes())).ok and state.ledger
     typing = [{"type": "click", "point": [5, 5]}, {"type": "type", "text": "x"}, {"type": "click", "point": [806, 742]}]
     assert (await screen.gui(Seen(), State(Config(), kind="screen", gate_shown=True), typing, commits=True, llm=Eyes())).ok
+
+
+def test_open_records_at_the_end_of_a_long_list_are_read(tmp_path, monkeypatch):
+    """A list longer than the room for one kind of page: the records still to be handled come before the old ones."""
+    status = {n: "Chờ duyệt" if n in (297, 299) else "Đã duyệt" for n in range(100, 1000)}
+    rows = "".join(f'<tr><td><a href="/don/DN-{n}">DN-{n}</a></td><td>{s}</td></tr>' for n, s in status.items())
+    fetched = []
+
+    def fetch(url, **_):
+        path = url.removeprefix("http://shop.local")
+        fetched.append(path)
+        text = f"<h1>{path}</h1>" if path.startswith("/don/") else f"<table><tr><th>Số</th><th>Trạng thái</th></tr>{rows}</table>"
+        return 200, url, "text/html", text.encode()
+
+    monkeypatch.setattr(brok, "SITE", tmp_path / "site")
+    monkeypatch.setattr(brok, "SESSION", tmp_path / "none")
+    monkeypatch.setattr(brok, "fetch", fetch)
+    view = brok.Overview("http://shop.local/don", seconds=60, max_pages=300)
+    view.crawl()
+    assert {"/don/DN-297", "/don/DN-299", "/don/DN-999"} <= set(view.pages)
+    assert sum(view.missed.values()) == 900 + 1 - len(view.pages)
+    assert "còn ít nhất" in view.report(8000)

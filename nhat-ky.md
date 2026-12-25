@@ -339,3 +339,14 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 - **Chuyện gì:** agent tự đoán địa chỉ hộp thư và danh sách yêu cầu, gặp trang 404, sau đó quên và mở lại đúng địa chỉ sai ấy. Khoảng 7 trên 25 lần gọi bị phí, hết giờ khi còn hai thư chưa gửi. Thư thứ hai còn điền lệch một ô vì trang đã dài ra sau thư đầu.
 - **Đã sửa:** lời dặn yêu cầu ghi địa chỉ thật của từng trang vào ghi chú, chưa biết thì bấm menu; địa chỉ báo 404 không mở lại; chụp lại trang trước khi điền phiếu hay thư thứ hai.
 - **Lần sau:** bài màn hình hết giờ thì đếm số lần gọi không đem lại thông tin mới trước, đừng vội đổ cho tốc độ mô hình.
+
+### 52. Danh sách dài làm sót đúng những bản ghi cần xử lý (25/12/2026) · Đã sửa
+
+- **Chuyện gì:** bước đọc trước trang web chỉ lấy 120 trang chi tiết đầu của mỗi loại. Phần mềm có 155 phiếu, năm phiếu "Chờ duyệt" nằm cuối nên không được đọc sẵn; agent mất hơn nửa thời gian đi tìm.
+- **Đã sửa:** đọc hết phần còn lại nếu còn giờ, bản ghi còn chờ xử lý trước, rồi đến bản ghi mới nhất. Phần nào vẫn chưa đọc thì báo rõ số trang.
+- **Lần sau:** đặt trần số lượng thì phải nghĩ cái bị bỏ là cái nào; việc cần làm thường nằm ở cuối danh sách.
+
+### 53. Gọi lại y hệt một lệnh 14 lần (25/12/2026) · Đã sửa
+
+- **Chuyện gì:** V Pro chạy cùng một đoạn mã, nhận cùng một kết quả, từ giây 240 đến giây 440. Mỗi lần kết quả được chép lại thì mô hình càng dễ lặp tiếp.
+- **Đã sửa:** lần gọi giống hệt lần trước không được chép kết quả nữa, thay bằng lời nhắc chuyển sang bước khác, và lượt sau mô hình suy luận kỹ.

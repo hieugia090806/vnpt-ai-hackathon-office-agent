@@ -506,6 +506,7 @@ STATIC = re.compile(r"\.(css|js|ico|svg|woff2?|map)$", re.I)
 FILE_NAME = re.compile(r"[^\s/\\]+\.(pdf|png|jpe?g|webp|xlsx|csv|xml|docx|txt|json|zip)", re.I)
 
 
+OPEN_ROW = re.compile(r"\b(chờ|chưa|mới|mở|nháp|đang|pending|open|new|draft|waiting)\b", re.I)     # a record someone still has to handle
 PAGER = re.compile(r"(?:\s*\[\d+\]\([^)]*\)){3,}")       # the row of links to pages 2, 3, 4...
 
 
@@ -547,11 +548,16 @@ class Overview:
         self.files[name] = str(target)
 
     def crawl(self):
-        queue, seen, variants = [self.start], {self.start}, {}
-        while queue and time.monotonic() < self.end and self.left > 0:
+        queue, seen, variants, later = [self.start], {self.start}, {}, []
+        while (queue or later) and time.monotonic() < self.end and self.left > 0:
+            if not queue:       # everything else is read: now the rest of the long lists, open records first, then the last ones listed
+                later.sort(key=lambda x: (x[0], x[1]))
+                queue, later = [link for *_, link in later[:40]], later[40:]
             batch, queue = queue[:40], queue[40:]
             for url, answer in zip(batch, self.many(batch)):
                 if not answer:
+                    if time.monotonic() > self.end or self.left <= 0:
+                        later.append((0, 0, url))
                     continue
                 _, final, kind, body = answer
                 if "html" not in kind:
@@ -566,6 +572,10 @@ class Overview:
                         shape = re.sub(r"(?<=/)[^/]*\d[^/]*", "{mã}", form["action"] or urllib.parse.urlsplit(url).path)
                         self.posts.setdefault(shape, "; ".join(re.sub(r"='[^']*' \((?=hidden)", "=... (", f)[:300] for f in few(form["fields"])) or "không có trường")
                 self.scripts += [urllib.parse.urljoin(final, x) for x in re.findall(r"<script[^>]+src=[\"']([^\"']+)", source)]
+                rows = {}
+                for row in (row for table in view.tables for row in table):
+                    for link in re.findall(r"\]\(([^)\s]+)\)", " ".join(row)):
+                        rows.setdefault(urllib.parse.urljoin(final, link), " ".join(row))
                 for link in re.findall(r"<(?:a|img|iframe|frame)\b[^>]*?\b(?:href|src)=[\"']([^\"'#]+)", source):
                     link = urllib.parse.urljoin(final, html.unescape(link))
                     parts = urllib.parse.urlsplit(link)
@@ -573,11 +583,14 @@ class Overview:
                         continue
                     shape = re.sub(r"(?<=[/=])[^/=&]*\d[^/=&]*", "{mã}", link[len(self.origin):])
                     variants[shape] = variants.get(shape, 0) + 1
-                    if variants[shape] > 120:       # one long list must not use up the room of all others
-                        self.missed[shape] = self.missed.get(shape, 0) + 1
-                        continue
                     seen.add(link)
-                    queue.append(link)
+                    if variants[shape] > 120:       # one long list must not use up the room of all others
+                        later.append((0 if OPEN_ROW.search(rows.get(link, "")) else 1, -len(seen), link))
+                    else:
+                        queue.append(link)
+        for link in queue + [link for *_, link in later]:
+            shape = re.sub(r"(?<=[/=])[^/=&]*\d[^/=&]*", "{mã}", link[len(self.origin):])
+            self.missed[shape] = self.missed.get(shape, 0) + 1
 
     def read_api(self):
         """A one-page app: its script names the JSON paths."""
