@@ -295,3 +295,13 @@ async def test_clicking_the_same_place_again_and_again_is_pointed_out():
     texts = [(await screen.gui(Screen(), state, [{"type": "click", "point": [880, 792]}, {"type": "screenshot"}], commits=True)).text for _ in range(4)]
     assert "cùng một chỗ" not in texts[2] and "cùng một chỗ" in texts[3]
     assert "cùng một chỗ" not in (await screen.gui(Screen(), state, [{"type": "click", "point": [100, 792]}], commits=True)).text
+
+
+def test_text_with_broken_encoding_is_repaired():
+    from brok_agent.tools import still_garbled, ungarble
+    good = "Quán cơm Kim Quỳnh, số 68 Nguyễn Chí Thanh, Phường 18, Thanh Hóa – Đỗ Ưng Ẩn"
+    broken = "".join(bytes([b]).decode("cp1252", "ignore") or chr(b) for b in good.encode())
+    assert ungarble([{"text": broken}]) == [{"text": good}]
+    fine = "MÃ ĐƠN: BÃO – ÂN, Ã, á, «á» Đã Ấp 30°, giá ±5"
+    assert ungarble(fine) == fine and not still_garbled(fine)
+    assert still_garbled(ungarble("Quyá»nh"))

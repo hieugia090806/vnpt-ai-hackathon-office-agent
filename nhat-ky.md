@@ -323,3 +323,8 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 
 - **Chuyện gì:** địa chỉ dài hơn ô nên ô chỉ hiện đoạn cuối. Agent tưởng gõ sai, xóa và gõ lại hơn mười lần đến hết giờ.
 - **Đã sửa:** sau khi gõ chữ dài, công cụ nhắc rằng ô chỉ hiện một đoạn và cách xem đoạn đầu.
+
+### 49. Chữ tiếng Việt trong lời gọi bị lỗi mã hóa (25/12/2026) · Đã sửa
+
+- **Chuyện gì:** V Pro viết "QuÃ¡n cÆ¡m" thay cho "Quán cơm" khi điền form, thấy ô sai rồi kết luận nhầm là công cụ không gõ được dấu, thử đủ cách đến hết giờ. Gặp 1 lần trong khoảng 180 lượt chạy.
+- **Đã sửa:** công cụ tự sửa chữ lỗi mã hóa trước khi gõ hay gửi; không sửa được thì trả lại và nói rõ nguyên nhân.
