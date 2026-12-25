@@ -27,12 +27,13 @@ python <thư mục repo>/scripts/summary.py jobs/thu1
 Chạy cả 100 bài rồi đóng gói để nộp:
 
 ```bash
-track2 batch run --batch-id b0002 --agent-import-path brok_agent.agent:BrokAgent -n 2
+track2 batch run --batch-id b0002 --agent-import-path brok_agent.agent:BrokAgent -n 1
 track2 submit pack b0002
 ```
 
 - Mỗi `batch-id` chỉ dùng một lần. Không mở ra sửa file ZIP, sửa là 0 điểm.
-- **Giữ `-n 2`.** Cổng VNPT chỉ nhận khoảng 20 lượt gọi mỗi phút cho một khóa (đo ngày 24/12/2026). Chạy nhiều bài song song hơn chỉ làm các bài phải chờ nhau và dễ hết 10 phút.
+- **Nên chạy `-n 1`, nhiều nhất là `-n 2`.** Cổng VNPT nhận khoảng 20 lượt gọi và 200 nghìn token mỗi phút cho một khóa (đo ngày 24 và 25/12/2026). Chạy `-n 2` thì hai bài dài phải chờ nhau, bài màn hình dễ hết 10 phút. `-n 1` lâu hơn, ước tính 6 đến 8 giờ cho 100 bài.
+- Batch dừng giữa chừng thì chạy tiếp bằng `track2 batch resume b0002`.
 - Đổi cấu hình khi thử: thêm `--ak tên=giá_trị`, ví dụ `--ak model_files=pro`. Danh sách nằm trong `brok_agent/config.py`.
 
 Kiểm thử không cần Docker và không gọi mô hình:
@@ -44,7 +45,29 @@ python -m pytest
 
 ## Đã thử đến đâu
 
-Chạy thật với mô hình VNPT ngày 24/12/2026, mỗi bài một lần trừ khi ghi khác. Bài `d2`, `d3`, `d6` chạy bằng bản hiện tại, đúng ảnh gốc của đề và container không có mạng ra ngoài:
+**Điểm trên cổng nộp bài:** batch `b0001`, bản 1.0, được **80,3**. Bản 1.1 chưa chạy lại đủ 100 bài nên chưa có điểm mới.
+
+### Bản 1.1 (25/12/2026)
+
+Chạy lại khoảng 40 bài công khai, đủ các loại hay sai. Bài công khai không có bộ chấm: kết quả dưới đây là so với batch `b0001` và tự tính tay từ tài liệu của đề, không phải điểm chính thức.
+
+| Bài công khai | Batch `b0001` | Bản 1.1 | Thời gian |
+| --- | --- | --- | --- |
+| `d5.cap-nhat-thong-tin-khach.s0100` | hết giờ | làm đủ mọi việc | 378 s |
+| `d6.han-muc-cong-no.s0113` | xong nhưng chưa thao tác trên phần mềm | đúng cả 3 đơn | 496 s |
+| `d6.han-muc-cong-no.s0100` | hết giờ | làm đủ mọi việc | 492 s |
+| `d3.sua-cau-hinh.s0101` | sai 2 chỗ | khớp cách tính tay | 364 s |
+| `d3.don-thu-muc-chung.s0100` | sai 4 tệp | khớp cách tính tay | 347 s |
+| `d3.ra-soat-du-lieu-ca-nhan.s0100` | tìm được 11 tệp | tìm được 25 tệp | 451 s |
+| `d4.hoa-don-viet-tay.s0100` | đọc nhầm một chữ | đọc đúng | 225 s |
+| `d6.cong-tac-phi.s0100` | xong | cùng kết quả | 237 s |
+| `d6.duyet-nghi-phep.s0100` | xong | cùng kết quả | 503 s |
+
+Lần chạy đầu của `d6.duyet-nghi-phep.s0100` bằng bản 1.1 bị hết giờ khi chạy song song với bài khác; chạy một mình thì xong. Bài màn hình vẫn là phần dễ hết giờ nhất.
+
+### Bản 1.0 (24/12/2026)
+
+Chạy thật với mô hình VNPT ngày 24/12/2026, mỗi bài một lần trừ khi ghi khác. Bài `d2`, `d3`, `d6` chạy đúng ảnh gốc của đề và container không có mạng ra ngoài:
 
 | Bài | Loại | Kết quả | Thời gian | Token |
 | --- | --- | --- | --- | --- |
@@ -62,8 +85,8 @@ Lần đầu bài `d1.tra-cuu-doanh-so` chỉ được 0.375, vì agent bỏ só
 
 Chưa thử, hoặc chưa đủ để kết luận:
 
-- Hai bài mẫu `d4` và `d5`: chưa chạy vì môi trường thử thiếu tệp đính kèm.
-- Điểm của 100 bài công khai: batch `b0001` (bản 1.0) được 80,3 điểm trên cổng nộp bài, 9 bài hết giờ hoặc lỗi. Bản 1.1 sửa các lỗi tìm được từ batch đó (mục 21 đến 36 trong `nhat-ky.md`) nhưng chưa chạy lại đủ 100 bài, nên chưa có điểm mới.
+- Hai bài mẫu `d4` và `d5` đạt 1.0 với bản 1.0 trên Codespace của đội, chưa chạy lại với bản 1.1.
+- Đủ 100 bài với bản 1.1. Các lỗi đã sửa nằm ở mục 21 đến 55 trong `nhat-ky.md`.
 - Các bài màn hình khi container không có mạng. `openpyxl` đi kèm agent nên bài Excel không cần tải gì; thư viện phụ (pandas, python-docx, pdfplumber) chỉ được cài khi có mạng.
 - Mô hình Pro đôi lúc treo. Sau 18 đến 25 giây im lặng agent gọi lại, lần thứ hai thì chuyển sang Swift, nên bài màn hình có thể chậm hoặc kém chính xác hơn.
 
