@@ -162,3 +162,23 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 - **Kiểm tra:** trong ảnh gốc của đề, không có mạng, PDF có chữ, PDF quét, ảnh chụp, Word và Excel đều đọc được bằng công cụ có sẵn (poppler, ImageMagick, LibreOffice). Không cần mang thêm thư viện.
 - **Lỗi tìm ra khi kiểm tra, đã sửa:** tệp .doc, .odt, .rtf, .pptx không đọc được; ảnh TIFF nhiều trang chỉ xem được trang đầu; tên tệp có dấu `#` bị hiểu nhầm thành số trang; không xoay được ảnh nằm ngang.
 - **Lần sau:** LibreOffice trong container chỉ có phần Word và Excel, không có phần trình chiếu. ImageMagick ở đó không ghi được PDF. Cần PDF thì xuất từ LibreOffice.
+
+### 21. Bài màn hình `d2.duyet-chi-quy` hết giờ khi còn 1 trên 5 phiếu (24/12/2026) · Chưa sửa
+
+- **Chuyện gì:** chạy thử trên máy đám mây, agent dừng ở giây 540 với lỗi `APITimeoutError`, còn một phiếu chưa xử lý, tốn 397 nghìn token. Trước đó cùng ngày, bài này làm xong trong 406 giây.
+- **Nguyên nhân:** mô hình Pro trả lời chậm, thường 10 đến 30 giây mỗi lượt, và treo 5 lần. Khoảng 6 lượt bị mất vào việc cuộn ngang khung phiếu, vì bấm chưa trúng thanh cuộn.
+- **Cần sửa:** giảm số lượt cho mỗi phiếu và có cách cuộn ngang chắc chắn hơn.
+- **Lần sau:** đo thời gian bài màn hình nhiều lần, vì tốc độ của Pro thay đổi trong ngày.
+
+### 22. Batch `b0001`: 4 lượt kết thúc bằng lỗi (24-25/12/2026) · Chưa sửa, chưa rõ nguyên nhân
+
+- **Chuyện gì:** batch chạy đủ 100/100 trên Codespaces. Bảng tổng kết ghi 2 `APITimeoutError` và 2 `AgentTimeoutError`. Chưa biết là những bài nào, và con số này tính cho cả batch hay chỉ phần chạy tiếp.
+- **Nguyên nhân có thể, chưa xác nhận:** `APITimeoutError` là cổng VNPT không trả lời kịp, giống mục 21. `AgentTimeoutError` là vượt giới hạn thời gian của bộ kit, dù agent được đặt để tự dừng ở giây 580; chưa biết vì sao nó không dừng kịp.
+- **Ảnh hưởng:** bộ kit không chạy lại hai loại lỗi này, kể cả khi dùng `track2 batch resume`.
+- **Lần sau:** xem `scripts/summary.py jobs/b0001` để biết bài nào lỗi, rồi đọc `trial.log` của bài đó trước khi sửa.
+
+### 23. Môi trường của `d1.duyet-phieu-chi-gui.s0104` không khởi động được (24-25/12/2026) · Đã chạy lại, chưa rõ nguyên nhân
+
+- **Chuyện gì:** container của bài không lên được, nên agent chưa bắt đầu. `track2 batch resume` tự chạy lại bài này.
+- **Nguyên nhân:** chưa xác nhận. Chưa đọc được log của lần hỏng.
+- **Lần sau:** sau mỗi batch, chạy `track2 batch resume` một lần trước khi đóng gói, để các bài hỏng do môi trường được chạy lại.

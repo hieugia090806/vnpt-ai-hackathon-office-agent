@@ -64,7 +64,7 @@ Chưa thử, hoặc chưa đủ để kết luận:
 
 - Hai bài mẫu `d4` và `d5`: chưa chạy vì môi trường thử thiếu tệp đính kèm.
 - Bài màn hình desktop nhiều đối tượng: bài 2 đơn đã mất hơn 8 phút trên giới hạn 10 phút, nên bài nhiều đơn hơn dễ hết giờ.
-- Chạy đủ 100 bài bằng `track2 batch run`.
+- Điểm của 100 bài công khai: batch `b0001` đã chạy đủ 100/100 bài trên Codespaces nhưng chưa nộp nên chưa có điểm. Có 4 lượt kết thúc bằng lỗi hết giờ, xem mục 22 trong `nhat-ky.md`.
 - Các bài màn hình khi container không có mạng. `openpyxl` đi kèm agent nên bài Excel không cần tải gì; thư viện phụ (pandas, python-docx, pdfplumber) chỉ được cài khi có mạng.
 - Mô hình Pro đôi lúc treo. Sau 25 giây im lặng agent gọi lại, lần thứ hai thì chuyển sang Swift, nên bài màn hình có thể chậm hoặc kém chính xác hơn.
 
