@@ -43,7 +43,7 @@ class Config:
 
     temperature: float = 0.2            # reasoning off
     temperature_reasoning: float = 0.7  # reasoning on
-    max_tokens: int = 4096
+    max_tokens: int = 7000             # long scripts were cut at 4096 and had to be written twice
     max_tokens_reasoning: int = 12_000
 
     # Conversation size, in tokens, that triggers compaction. Swift and Pro take 64K, Flash 128K.

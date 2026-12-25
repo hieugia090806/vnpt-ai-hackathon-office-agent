@@ -221,7 +221,7 @@ class LLM:
                 on_reply(reply)
             if reply.finish_reason == "length" and not reply.tool_calls and not reply.content.strip() and not grown:
                 # Reasoning used up all the room: leave it out and allow a longer answer.
-                grown, effort, max_tokens = True, "off", self.config.max_tokens * 2
+                grown, effort, max_tokens = True, "off", 10_000
                 continue
             return reply
 

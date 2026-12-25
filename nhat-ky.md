@@ -313,3 +313,8 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 
 - **Chuyện gì:** agent xem đủ hóa đơn và khoản thu cho khách thứ nhất, còn khách thứ hai thì dùng luôn số dư đầu ngày, nên từ chối nhầm một đơn.
 - **Đã sửa:** bước rà trước khi ghi nay yêu cầu tính lại từ giao dịch gốc và xem đủ các loại trang cho mọi đối tượng.
+
+### 47. Đoạn mã dài bị cắt ở 4.096 token (25/12/2026) · Đã sửa
+
+- **Chuyện gì:** đoạn mã phân loại 45 tệp bị cắt giữa chừng, phải viết lại, mất thêm 70 giây. Trong lần nộp b0001 có khoảng 10 lần như vậy.
+- **Đã sửa:** cho mỗi câu trả lời dài tới 7.000 token.
