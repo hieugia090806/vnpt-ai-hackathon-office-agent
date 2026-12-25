@@ -83,6 +83,10 @@ ONE_BY_ONE = ("\n[{n} lần gọi liền chỉ xem mỗi lần một màn hình,
               "mở đối tượng 2, screenshot... (trình duyệt thì mở bằng goto, địa chỉ suy từ thanh địa chỉ trên ảnh, chỉ thay mã).]")
 
 
+CLIPPED = (" Chữ vừa gõ dài hơn bề rộng ô thì ô chỉ hiện một đoạn (thường là đoạn cuối): không phải gõ thiếu hay gõ lặp, đừng xóa gõ lại. "
+           "Muốn chắc thì bấm vào ô, key home rồi chụp để xem đoạn đầu. fill đã tự xóa chữ cũ.")
+
+
 def pace_note(state: State, actions: list[dict]) -> str:
     """The model tends to look at one page per call and then runs out of time; it is told so every third time in a row."""
     kinds = [a.get("type") for a in actions if isinstance(a, dict)]
@@ -128,5 +132,6 @@ async def gui(box: Container, state: State, actions=None, note: str = "", zoom=N
     done = await box.helper("gui", {"actions": steps, "zoom": zoom if zoom and len(zoom) == 4 else None, "scale": "permille"}, 150)
     if commits:
         state.ledger.append(f"màn hình {json.dumps(actions, ensure_ascii=False)[:600]} | {note[:400]} -> {'đã bấm' if done['ok'] else 'có lỗi'}")
-    tip = pace_note(state, steps) if done["ok"] and not commits else ""
+    tip = CLIPPED if any(a.get("type") in ("fill", "type") and len(str(a.get("text") or "")) >= 25 for a in steps) else ""
+    tip += pace_note(state, steps) if done["ok"] and not commits else ""
     return ToolResult(done["text"] + under + tip, done["ok"], await box.images(done.get("images", [])))

@@ -318,3 +318,8 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 
 - **Chuyện gì:** đoạn mã phân loại 45 tệp bị cắt giữa chừng, phải viết lại, mất thêm 70 giây. Trong lần nộp b0001 có khoảng 10 lần như vậy.
 - **Đã sửa:** cho mỗi câu trả lời dài tới 7.000 token.
+
+### 48. Tưởng ô nhập bị gõ thiếu vì ô hẹp hơn chữ (25/12/2026) · Đã sửa, đang chạy thử
+
+- **Chuyện gì:** địa chỉ dài hơn ô nên ô chỉ hiện đoạn cuối. Agent tưởng gõ sai, xóa và gõ lại hơn mười lần đến hết giờ.
+- **Đã sửa:** sau khi gõ chữ dài, công cụ nhắc rằng ô chỉ hiện một đoạn và cách xem đoạn đầu.

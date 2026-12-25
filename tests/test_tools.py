@@ -260,7 +260,8 @@ async def test_looking_page_by_page_is_pointed_out_and_an_inner_commits_counts()
     assert "gộp" not in texts[1] and "gộp" in texts[2]
     assert "gộp" not in (await screen.gui(Screen(), state, look * 2)).text and state.single_looks == 0
     await screen.gui(Screen(), state, [{"type": "click", "point": [5, 5]}, {"type": "screenshot", "commits": True}])
-    assert len(state.ledger) == 1 and "commits" not in str(Screen.calls[-1])
+    assert "đoạn cuối" in (await screen.gui(Screen(), state, [{"type": "fill", "text": "số 68 đường Nguyễn Chí Thanh"}, {"type": "screenshot"}])).text
+    assert len(state.ledger) == 1 and "commits" not in str(Screen.calls)
 
 
 def test_codes_of_another_kind_and_extra_files_are_questioned(tmp_path, monkeypatch):
