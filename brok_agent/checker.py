@@ -46,7 +46,7 @@ async def check_meaning(llm: LLM, instruction: str, seen: Look, plan: Plan, stat
     messages = [{"role": "system", "content": "Bạn là kiểm soát viên nội bộ, chính xác và công bằng."},
                 image_message(text, images) if images else {"role": "user", "content": text}]
     try:
-        reply = await llm.call(messages, role=llm.config.model_review, effort=llm.config.reasoning_review, on_reply=on_reply)
+        reply = await llm.call(messages, role=llm.config.model_review, effort=llm.config.reasoning_review, max_tokens=8000, on_reply=on_reply)
     except ContextTooLong:
         return []
     data = json_in(reply.content) or {}
