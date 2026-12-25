@@ -328,3 +328,8 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 
 - **Chuyện gì:** V Pro viết "QuÃ¡n cÆ¡m" thay cho "Quán cơm" khi điền form, thấy ô sai rồi kết luận nhầm là công cụ không gõ được dấu, thử đủ cách đến hết giờ. Gặp 1 lần trong khoảng 180 lượt chạy.
 - **Đã sửa:** công cụ tự sửa chữ lỗi mã hóa trước khi gõ hay gửi; không sửa được thì trả lại và nói rõ nguyên nhân.
+
+### 50. Bấm trượt nút "Gửi" sau khi trang dài ra (25/12/2026) · Đã sửa, đang chạy thử
+
+- **Chuyện gì:** gửi xong thư đầu, trang thêm một dòng nên nút "Gửi" dịch xuống. Agent bấm vào chỗ cũ năm lần, hai thư sau không được gửi.
+- **Đã sửa:** trước mỗi lần bấm ghi, công cụ xem dưới điểm bấm có nút không; bấm vào chỗ trống thì dừng lại một lần và đưa ảnh mới để nhắm lại.

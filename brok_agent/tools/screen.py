@@ -47,12 +47,20 @@ COMMITTING = re.compile(r"^\W*(duyệt|phê duyệt|chấp thuận|từ chối|g
                         r"approve|reject|submit|save|send|confirm|ok)\b", re.I)
 
 
-async def under_the_points(box: Container, state: State, llm: LLM, on_reply, actions: list[dict]) -> tuple[bool, str]:
+MISSED = ("CHƯA CHẠY thao tác nào. Điểm {point} không nằm trên nút nào mà ở {what}. Trang có thể đã dài ra hoặc cuộn đi sau lần ghi trước, nên nút đã đổi chỗ. "
+          "Xem ảnh hiện tại dưới đây, nhắm lại TÂM nút rồi gọi lại; nếu chắc chắn điểm này đúng thì gọi lại y như cũ.")
+
+
+async def under_the_points(box: Container, state: State, llm: LLM, on_reply, actions: list[dict], commits: bool = False) -> tuple[bool, str]:
     """Names what a harmless call is about to click, read on the screen as it is before the call. Points can be off by a whole
     row, and a click that slips onto a committing button cannot be undone, so such a call is stopped. Any failure lets it through."""
     # After an address is opened another page stands there, and what lies under the point now says nothing.
     here = next((n for n, a in enumerate(actions) if a.get("type") in ("goto", "back")), len(actions))
     points = [(a["x"], a["y"]) for a in actions[:here] if "click" in str(a.get("type")) and isinstance(a.get("x"), (int, float)) and isinstance(a.get("y"), (int, float))]
+    if commits:         # only the first click: what follows may land on a dialog that is not there yet
+        points = points[:1]
+        click = next((n for n, a in enumerate(actions) if "click" in str(a.get("type"))), 0)
+        goes_on = click + 1 < len(actions) and actions[click + 1].get("type") not in ("screenshot", "wait", "goto")     # into a field, a list
     if not points:
         return False, ""
     try:
@@ -64,6 +72,12 @@ async def under_the_points(box: Container, state: State, llm: LLM, on_reply, act
             reply = await llm.call([image_message(AIM, [images[i] for i in new])], role="swift", max_tokens=600, on_reply=on_reply)
             found = (json_in(reply.content) or {}).get("anh") or []
     except (openai.APIError, OutOfTime, ContextTooLong, KeyError, RuntimeError):
+        return False, ""
+    if commits:
+        what = found[0] if found and isinstance(found[0], dict) else {}
+        if not goes_on and what.get("loai") in ("trong", "o_nhap") and aim["digests"][0] not in state.warned_points:
+            state.warned_points.add(aim["digests"][0])
+            return True, MISSED.format(point=[round(v) for v in points[0]], what="chỗ trống" if what["loai"] == "trong" else f"ô nhập '{str(what.get('chu') or '')[:40]}'")
         return False, ""
     for i, what in zip(new, found):
         if isinstance(what, dict) and what.get("loai") == "nut" and COMMITTING.search(str(what.get("chu"))) and aim["digests"][i] not in state.warned_points:
@@ -134,7 +148,7 @@ async def gui(box: Container, state: State, actions=None, note: str = "", zoom=N
     if commits and state.gate():
         return ToolResult(load("gate"), ok=False)
     steps = [with_xy(a) for a in actions if isinstance(a, dict)]
-    stop, under = await under_the_points(box, state, llm, on_reply, steps) if llm and not commits else (False, "")
+    stop, under = await under_the_points(box, state, llm, on_reply, steps, commits) if llm else (False, "")
     if stop:
         now = await box.helper("gui", {"actions": [], "zoom": None, "scale": "permille"}, 60)
         return ToolResult(under, False, await box.images(now.get("images", [])))

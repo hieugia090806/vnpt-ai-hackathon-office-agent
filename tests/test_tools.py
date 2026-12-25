@@ -305,3 +305,23 @@ def test_text_with_broken_encoding_is_repaired():
     fine = "MÃ ĐƠN: BÃO – ÂN, Ã, á, «á» Đã Ấp 30°, giá ±5"
     assert ungarble(fine) == fine and not still_garbled(fine)
     assert still_garbled(ungarble("Quyá»nh"))
+
+
+async def test_a_commit_that_misses_the_button_is_stopped_once():
+    class Seen(Screen):
+        async def helper(self, name, args, timeout):
+            return {"ok": True, "text": "", "images": ["x"], "digests": ["d1"]} if name == "aim" else await super().helper(name, args, timeout)
+
+        async def images(self, paths):
+            return [b"x"] * len(paths)
+
+    class Eyes:
+        async def call(self, messages, **_):
+            return type("R", (), {"content": '{"anh": [{"chu": "", "loai": "trong"}]}'})()
+
+    state, send = State(Config(), kind="screen", gate_shown=True), [{"type": "fill", "point": [5, 5], "text": "x"}, {"type": "click", "point": [806, 742]}, {"type": "screenshot"}]
+    first = await screen.gui(Seen(), state, send, commits=True, llm=Eyes())
+    assert not first.ok and "không nằm trên nút nào" in first.text and not state.ledger
+    assert (await screen.gui(Seen(), state, send, commits=True, llm=Eyes())).ok and state.ledger
+    typing = [{"type": "click", "point": [5, 5]}, {"type": "type", "text": "x"}, {"type": "click", "point": [806, 742]}]
+    assert (await screen.gui(Seen(), State(Config(), kind="screen", gate_shown=True), typing, commits=True, llm=Eyes())).ok
