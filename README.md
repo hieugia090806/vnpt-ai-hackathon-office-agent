@@ -1,6 +1,6 @@
 # Brok Assistant: AI agent xử lý office tasks
 
-**Official Agent version 1.0 (v1.0)**
+**Official Agent version 1.0 (v1.0)** · bản cập nhật 1.1 (25/12/2026)
 
 A bilingual (Vietnamese–English) AI agent that plans, executes and checks office tasks, built for VNPT AI Hackathon 2026, Track 2: The Builder.
 
@@ -27,8 +27,8 @@ python <thư mục repo>/scripts/summary.py jobs/thu1
 Chạy cả 100 bài rồi đóng gói để nộp:
 
 ```bash
-track2 batch run --batch-id b0001 --agent-import-path brok_agent.agent:BrokAgent -n 2
-track2 submit pack b0001
+track2 batch run --batch-id b0002 --agent-import-path brok_agent.agent:BrokAgent -n 2
+track2 submit pack b0002
 ```
 
 - Mỗi `batch-id` chỉ dùng một lần. Không mở ra sửa file ZIP, sửa là 0 điểm.
