@@ -204,6 +204,8 @@ class LLM:
                 if failures >= 8 or self.clock.left() < wait + 30:
                     raise
                 await asyncio.sleep(wait)
+                if isinstance(e, openai.APITimeoutError) and time.monotonic() - started > 0.6 * self.config.call_timeout:
+                    effort = "off" if effort in ("off", "low") else "low"      # it was thinking, not stuck: the same again would take as long
                 if failures >= 2:      # one stall is usually chance, so the same model gets a second try
                     role = {"pro": "swift", "swift": "pro", "flash": "swift"}[role]
                     effort = "off" if isinstance(e, openai.APITimeoutError) else effort

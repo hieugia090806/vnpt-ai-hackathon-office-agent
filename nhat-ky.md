@@ -381,3 +381,8 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 
 - **Chuyện gì:** bài mẫu `d1` có đáp số đúng từ giây 260 nhưng agent so chéo thêm sáu lần tới giây 500, không còn giờ cho bước soát lỗi.
 - **Đã sửa:** qua giây 270, bài tệp và bài web được nhắc: phần đã khớp thì không kiểm lại, đủ kết quả thì ghi và kết thúc.
+
+### 60. Lập kế hoạch nghĩ quá 100 giây rồi hỏi lại y hệt (25/12/2026) · Đã sửa
+
+- **Chuyện gì:** V Pro đang nghĩ thì hết 100 giây, agent hỏi lại cùng mức suy luận và lại hết 100 giây. Mất 213 giây trước khi bắt đầu làm bài.
+- **Đã sửa:** hết giờ khi đang nghĩ thì lần sau hạ mức suy luận xuống thấp. Trường hợp cổng im lặng từ đầu vẫn hỏi lại như cũ.

@@ -65,6 +65,15 @@ Chạy lại khoảng 40 bài công khai, đủ các loại hay sai. Bài công 
 
 Lần chạy đầu của `d6.duyet-nghi-phep.s0100` bằng bản 1.1 bị hết giờ khi chạy song song với bài khác; chạy một mình thì xong. Bài màn hình vẫn là phần dễ hết giờ nhất.
 
+Bài mẫu có bộ chấm, chạy bằng bản 1.1:
+
+| Bài mẫu | Điểm | Thời gian |
+| --- | --- | --- |
+| `d1.tra-cuu-doanh-so` | 1.0 cả 3 lần sau khi sửa (trước đó 0.375 hai lần) | 276–509 s |
+| `d2.tra-nhieu-ma` | 1.0 | 168 s |
+| `d3.chuyen-du-lieu-cu` | 1.0 | 230 s |
+| `d6.huy-doi-don` | 1.0 | 202 s |
+
 ### Bản 1.0 (24/12/2026)
 
 Chạy thật với mô hình VNPT ngày 24/12/2026, mỗi bài một lần trừ khi ghi khác. Bài `d2`, `d3`, `d6` chạy đúng ảnh gốc của đề và container không có mạng ra ngoài:
@@ -86,7 +95,7 @@ Lần đầu bài `d1.tra-cuu-doanh-so` chỉ được 0.375, vì agent bỏ só
 Chưa thử, hoặc chưa đủ để kết luận:
 
 - Hai bài mẫu `d4` và `d5` đạt 1.0 với bản 1.0 trên Codespace của đội, chưa chạy lại với bản 1.1.
-- Đủ 100 bài với bản 1.1. Các lỗi đã sửa nằm ở mục 21 đến 59 trong `nhat-ky.md`.
+- Đủ 100 bài với bản 1.1. Các lỗi đã sửa nằm ở mục 21 đến 60 trong `nhat-ky.md`.
 - Các bài màn hình khi container không có mạng. `openpyxl` đi kèm agent nên bài Excel không cần tải gì; thư viện phụ (pandas, python-docx, pdfplumber) chỉ được cài khi có mạng.
 - Mô hình Pro đôi lúc treo. Sau 18 đến 25 giây im lặng agent gọi lại, lần thứ hai thì chuyển sang Swift, nên bài màn hình có thể chậm hoặc kém chính xác hơn.
 

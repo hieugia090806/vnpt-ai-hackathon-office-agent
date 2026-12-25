@@ -107,3 +107,18 @@ async def test_a_silent_gateway_is_given_up_early(make_llm):
 async def test_an_answer_cut_in_the_middle_is_asked_again(make_llm):
     llm, client = make_llm(answer("nửa", finish=None), answer("xong"))
     assert (await llm.call(ASK, role="swift")).content == "xong"
+
+
+async def test_thinking_that_takes_too_long_is_asked_again_with_less(make_llm):
+    llm, client = make_llm(answer("xong"), config=Config(first_word_timeout=0.05, call_timeout=0.05))
+    create, asked = client.chat.completions.create, []
+
+    async def slow_thinker(**request):
+        asked.append(request.get("reasoning_effort"))
+        if len(asked) == 1:
+            await asyncio.Event().wait()
+        return await create(**request)
+
+    client.chat.completions.create = slow_thinker
+    assert (await llm.call(ASK, role="pro", effort="medium")).content == "xong"
+    assert asked == ["medium", "low"]
