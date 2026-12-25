@@ -73,11 +73,28 @@ async def under_the_points(box: Container, state: State, llm: LLM, on_reply, act
     return False, f" Dưới điểm bấm (đọc trên màn hình trước khi chạy): {'; '.join(named)}." if named else ""
 
 
+NAVIGATING = ("goto", "click", "double_click", "fill", "key")
+ONE_BY_ONE = ("\n[{n} lần gọi liền chỉ xem mỗi lần một trang, mỗi lần mất khoảng 12 giây. Từ lần gọi tới hãy gộp: các trang còn cần xem (chi tiết từng đơn, "
+              "từng khách, hóa đơn, khoản thu...) mở 2-4 trang trong MỘT lần gọi: goto, screenshot, goto, screenshot... "
+              "Địa chỉ suy từ thanh địa chỉ trên ảnh, chỉ thay mã.]")
+
+
+def pace_note(state: State, actions: list[dict]) -> str:
+    """The model tends to look at one page per call and then runs out of time; it is told so every third time in a row."""
+    kinds = [a.get("type") for a in actions if isinstance(a, dict)]
+    if kinds.count("screenshot") > 1 or not any(k in NAVIGATING for k in kinds):
+        state.single_looks = 0
+        return ""
+    state.single_looks += 1
+    return ONE_BY_ONE.format(n=state.single_looks) if state.single_looks % 3 == 0 else ""
+
+
 async def gui(box: Container, state: State, actions=None, note: str = "", zoom=None, commits: bool = False, llm: LLM | None = None,
               on_reply=None) -> ToolResult:
     if isinstance(actions, str):
         actions = json.loads(actions, strict=False)
     actions = [actions] if isinstance(actions, dict) else actions or []
+    commits = commits or any(isinstance(a, dict) and a.pop("commits", False) for a in actions)      # often written inside an action
     if note:
         state.facts.append(note)
     if commits and state.gate():
@@ -90,4 +107,6 @@ async def gui(box: Container, state: State, actions=None, note: str = "", zoom=N
     done = await box.helper("gui", {"actions": steps, "zoom": zoom if zoom and len(zoom) == 4 else None, "scale": "permille"}, 150)
     if commits:
         state.ledger.append(f"màn hình {json.dumps(actions, ensure_ascii=False)[:600]} | {note[:400]} -> {'đã bấm' if done['ok'] else 'có lỗi'}")
-    return ToolResult(done["text"] + under, done["ok"], await box.images(done.get("images", [])))
+    state.browser = state.browser or done["ok"] and any(a.get("type") == "goto" for a in steps)
+    tip = pace_note(state, steps) if state.browser and done["ok"] and not commits else ""
+    return ToolResult(done["text"] + under + tip, done["ok"], await box.images(done.get("images", [])))

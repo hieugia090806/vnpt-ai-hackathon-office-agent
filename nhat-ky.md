@@ -278,3 +278,13 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 
 - **Chuyện gì:** người soát dùng hết 12 nghìn token để suy luận mà không trả lời, hỏi lại lần hai mất thêm 73 giây. Tổng cộng hơn 4 phút.
 - **Đã sửa:** quá 110 giây thì bỏ bước soát, giữ kết quả đã có.
+
+### 40. Bài màn hình hết giờ vì xem từng trang một (25/12/2026) · Đã sửa, đang chạy thử
+
+- **Chuyện gì:** mỗi lần gọi chỉ mở một trang nên 3 đơn hàng tốn 48 bước, hết giờ trước khi ghi báo cáo. Hai lần bấm bị chặn oan vì cờ `commits` nằm bên trong thao tác.
+- **Đã sửa:** cứ 3 lần xem lẻ liên tiếp thì nhắc gộp 2 đến 4 trang; nhận cờ `commits` ở cả hai chỗ.
+
+### 41. Tự viết lại phần đọc HTML để kiểm tra (25/12/2026) · Đã sửa
+
+- **Chuyện gì:** sau khi ghi xong, agent tự viết regex đọc HTML, sai ba lần, tốn 4 bước.
+- **Đã sửa:** dặn dùng `brok.page(url)`, cùng dạng văn bản với dữ liệu đã đọc sẵn.

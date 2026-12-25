@@ -84,6 +84,8 @@ class State:
     held: list[dict] = field(default_factory=list)      # the writes stopped by the gate, so that they need not be written again
     held_reason: str = ""
     facts: list[str] = field(default_factory=list)
+    single_looks: int = 0           # screen calls in a row that looked at one page only
+    browser: bool = False           # the screen shows a browser: an address could be opened
     readings: dict[str, str] = field(default_factory=dict)
     seen_points: dict[str, str] = field(default_factory=dict)      # cut-out of the screen under a click: what is there
 

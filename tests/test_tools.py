@@ -8,7 +8,7 @@ from brok_agent.config import Config
 from brok_agent.container import brok
 from brok_agent.conversation import Conversation, image_message, size
 from brok_agent.planner import expected_outputs
-from brok_agent.tools import images, run_tool, schemas
+from brok_agent.tools import images, run_tool, schemas, screen
 from brok_agent.tools.base import HELPER, HELPER_SOURCE, HOME, Container, State
 from brok_agent.tools.screen import with_xy
 from brok_agent.tools.shell import writes_to_site
@@ -238,3 +238,25 @@ def test_codes_with_accents_are_read_again(text, doubtful):
 def test_named_documents_come_before_long_series():
     pages = [f"/app/files/phieu_{n}.pdf#1" for n in range(1, 5)] + ["/app/files/bang.png", "/app/files/quy_che.pdf#1", "/app/files/quy_che.pdf#2"]
     assert images.by_weight(pages, "Đọc /app/files/quy_che.pdf")[:3] == ["/app/files/quy_che.pdf#1", "/app/files/quy_che.pdf#2", "/app/files/bang.png"]
+
+
+class Screen:
+    """Stands in for the container: every call works and returns no pictures."""
+    calls = []
+
+    async def helper(self, name, args, timeout):
+        self.calls.append(args)
+        return {"ok": True, "text": "Đã chạy.", "images": []}
+
+    async def images(self, paths):
+        return []
+
+
+async def test_looking_page_by_page_is_pointed_out_and_an_inner_commits_counts():
+    state = State(Config(), kind="screen", gate_shown=True)
+    look = [{"type": "goto", "url": "http://a/1"}, {"type": "screenshot"}]
+    texts = [(await screen.gui(Screen(), state, look)).text for _ in range(3)]
+    assert "gộp" not in texts[1] and "gộp" in texts[2]
+    assert "gộp" not in (await screen.gui(Screen(), state, look * 2)).text and state.single_looks == 0
+    await screen.gui(Screen(), state, [{"type": "click", "point": [5, 5]}, {"type": "screenshot", "commits": True}])
+    assert len(state.ledger) == 1 and "commits" not in str(Screen.calls[-1])
