@@ -37,6 +37,7 @@ class Config:
     reasoning_web: str = "off"
     reasoning_screen: str = "off"
     reasoning_plan: str = "medium"
+    reasoning_plan_screen: str = "low"      # the rules can only be read later, on the screen; the time is needed there
     reasoning_decide: str = "medium"
     reasoning_review: str = "medium"
 

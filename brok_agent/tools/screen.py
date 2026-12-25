@@ -49,7 +49,9 @@ COMMITTING = re.compile(r"^\W*(duyệt|phê duyệt|chấp thuận|từ chối|g
 async def under_the_points(box: Container, state: State, llm: LLM, on_reply, actions: list[dict]) -> tuple[bool, str]:
     """Names what a harmless call is about to click, read on the screen as it is before the call. Points can be off by a whole
     row, and a click that slips onto a committing button cannot be undone, so such a call is stopped. Any failure lets it through."""
-    points = [(a["x"], a["y"]) for a in actions if "click" in str(a.get("type")) and isinstance(a.get("x"), (int, float)) and isinstance(a.get("y"), (int, float))]
+    # After an address is opened another page stands there, and what lies under the point now says nothing.
+    here = next((n for n, a in enumerate(actions) if a.get("type") in ("goto", "back")), len(actions))
+    points = [(a["x"], a["y"]) for a in actions[:here] if "click" in str(a.get("type")) and isinstance(a.get("x"), (int, float)) and isinstance(a.get("y"), (int, float))]
     if not points:
         return False, ""
     try:
@@ -89,6 +91,20 @@ def pace_note(state: State, actions: list[dict]) -> str:
     return ONE_BY_ONE.format(n=state.single_looks) if state.single_looks % 3 == 0 else ""
 
 
+FIRST_COMMIT = (" ĐÃ DỪNG sau ảnh đầu tiên: đây là lần bấm ghi đầu tiên của bài, {n} thao tác sau đó CHƯA chạy. Xem ảnh: nhiều phần mềm còn hỏi xác nhận thêm một bước, "
+                "chưa bấm xác nhận thì chưa ghi gì cả. Thấy đúng cách phần mềm phản hồi rồi thì các đối tượng sau gộp đủ bước (mở, điền, bấm, xác nhận, screenshot) vào một lần gọi.")
+
+
+def first_commit(steps: list[dict]) -> int:
+    """How many actions of the first committing call may run: up to the picture after its click. A second object in the same call
+    left the confirmation page of the first one, and nothing was recorded."""
+    click = next((n for n, a in enumerate(steps) if "click" in str(a.get("type"))), None)
+    if click is None or not any(a.get("type") in ("goto", "click", "double_click") for a in steps[click + 1:]):
+        return len(steps)
+    shot = next((n for n in range(click + 1, len(steps)) if steps[n].get("type") == "screenshot"), None)
+    return shot + 1 if shot is not None else len(steps)
+
+
 async def gui(box: Container, state: State, actions=None, note: str = "", zoom=None, commits: bool = False, llm: LLM | None = None,
               on_reply=None) -> ToolResult:
     if isinstance(actions, str):
@@ -104,6 +120,9 @@ async def gui(box: Container, state: State, actions=None, note: str = "", zoom=N
     if stop:
         now = await box.helper("gui", {"actions": [], "zoom": None, "scale": "permille"}, 60)
         return ToolResult(under, False, await box.images(now.get("images", [])))
+    if commits and not state.ledger and (allowed := first_commit(steps)) < len(steps):
+        under = FIRST_COMMIT.format(n=len(steps) - allowed)
+        actions, steps = actions[:allowed], steps[:allowed]
     done = await box.helper("gui", {"actions": steps, "zoom": zoom if zoom and len(zoom) == 4 else None, "scale": "permille"}, 150)
     if commits:
         state.ledger.append(f"màn hình {json.dumps(actions, ensure_ascii=False)[:600]} | {note[:400]} -> {'đã bấm' if done['ok'] else 'có lỗi'}")

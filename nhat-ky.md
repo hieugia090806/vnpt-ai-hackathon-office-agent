@@ -298,3 +298,8 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 
 - **Chuyện gì:** trong 541 giây của một bài thì khoảng 150 giây là chờ cổng VNPT mở lại (quá giới hạn token mỗi phút). Mỗi ảnh màn hình khoảng 4.000 token và bị gửi lại ở bước sau.
 - **Đã sửa:** chỉ giữ ảnh của lần chụp mới nhất; dữ kiện đã đọc nằm trong ghi chú.
+
+### 44. Bấm duyệt rồi sang đơn khác khi trang xác nhận còn chờ (25/12/2026) · Đang chạy thử
+
+- **Chuyện gì:** agent gộp hai đơn vào lần bấm ghi đầu tiên. Phần mềm hỏi xác nhận, agent đã mở đơn khác nên đơn đầu không được ghi. Đơn thứ hai suýt bị duyệt nhầm.
+- **Đã sửa:** lần bấm ghi đầu tiên luôn dừng ở ảnh chụp ngay sau nút, các đối tượng sau mới được gộp. Thao tác "back" nay dùng được. Bước lập kế hoạch của bài màn hình suy nghĩ ngắn hơn.

@@ -276,3 +276,14 @@ def test_codes_of_another_kind_and_extra_files_are_questioned(tmp_path, monkeypa
     (tmp_path / "giai_trinh.txt").write_text("x")
     assert "giai_trinh.txt" in brok.odd_things(ask)[1]
     assert not brok.odd_things({"outputs": [], "samples": {}})
+
+
+def test_the_first_commit_stops_at_its_picture():
+    click, shot, goto = {"type": "click", "x": 1, "y": 1}, {"type": "screenshot"}, {"type": "goto", "url": "http://a/2"}
+    assert screen.first_commit([goto, click, shot, goto, click, shot]) == 3
+    assert screen.first_commit([{"type": "fill", "text": "x"}, click, shot]) == 3 and screen.first_commit([goto, shot]) == 2
+    assert screen.first_commit([click, click, shot]) == 3       # a list opened, an item chosen: nothing after the picture is lost
+
+
+def test_back_is_understood():
+    assert brok.normalise({"type": "back"}, (1280, 720), "permille") == {"type": "key", "keys": ["alt", "left"]}

@@ -980,11 +980,16 @@ def enlarge(target):
     return bigger if sh(["convert", str(target), "-resize", "200%", "-quality", "88", bigger]).returncode == 0 else str(target)
 
 
+HISTORY = {"back": ["alt", "left"], "forward": ["alt", "right"], "reload": ["f5"], "refresh": ["f5"]}
+
+
 def normalise(action, size, scale):
     """Accept small variations in what models write; coordinates may be on a 0-1000 scale."""
     a = dict(action)
     kind = str(a.pop("type", a.pop("action", ""))).lower()
-    kind = {"left_click": "click", "press": "key", "hotkey": "key", "input": "type", "navigate": "goto", "sleep": "wait"}.get(kind, kind)
+    kind = {"left_click": "click", "press": "key", "hotkey": "key", "input": "type", "navigate": "goto", "sleep": "wait", "zoom": "screenshot"}.get(kind, kind)
+    if kind in HISTORY:
+        kind, a = "key", {"keys": HISTORY[kind]}
     if kind not in ("click", "double_click", "drag", "type", "key", "scroll", "wait", "goto", "screenshot", "triple_click"):
         raise ValueError(f"loại thao tác không hợp lệ: {kind!r}")
     for x, y in (("x", "y"), ("to_x", "to_y")):
