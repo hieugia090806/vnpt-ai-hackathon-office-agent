@@ -19,8 +19,8 @@ CONTEXT_HINTS = ("context", "maximum", "too long", "length", "ngữ cảnh")
 
 
 class Pace:
-    """The gateway allows a fixed number of requests per minute for one key (20 when measured on 24/12/2026), shared by
-    all tasks running in parallel. After a 429 every task waits for the next minute instead of retrying blindly."""
+    """The gateway allows about 20 requests and about 200,000 tokens per calendar minute for one key (measured on 24 and
+    25/12/2026), shared by all tasks running in parallel. With long prompts the tokens run out first. After a 429 every task waits for the next minute instead of retrying blindly."""
 
     def __init__(self):
         self.closed_until = 0.0

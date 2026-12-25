@@ -129,7 +129,7 @@ class Run:
         first = f"# Đề bài\n{self.instruction}\n\n# Kế hoạch\n{self.plan.text()}\n\n# Xem trước máy làm việc\n{self.seen.text}"
         self.talk = Conversation(f"{load('system')}\n\n{load(kind)}",
                                  image_message(first, self.seen.images) if self.seen.images else {"role": "user", "content": first},
-                                 keep_turns=self.config.keep_turns, keep_images=self.config.keep_images)
+                                 keep_turns=self.config.keep_turns, keep_images=2 if kind == "screen" else self.config.keep_images)
         self.tools = schemas(kind)
         for n in range(self.config.max_steps):
             if self.clock.left() < 10:

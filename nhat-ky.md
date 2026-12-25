@@ -261,3 +261,10 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 - **Nguyên nhân:** công cụ thấy mã HTTP 200 thì ghi là đã gửi, rồi chặn lần gửi lại vì tưởng trùng.
 - **Đã sửa:** công cụ nhận ra trang xác nhận, ghi rõ CHƯA LƯU, và cho xác nhận tất cả bằng một lần gọi. Còn thao tác chờ xác nhận thì chưa cho kết thúc.
 - **Lần sau:** HTTP 200 không có nghĩa là đã lưu. Đọc lại danh sách trên phần mềm sau khi ghi.
+
+### 37. Cổng VNPT giới hạn cả token mỗi phút, không chỉ số lượt gọi (25/12/2026) · Đã giảm bớt
+
+- **Chuyện gì:** hai bài chạy song song chỉ gọi 5 đến 10 lượt mỗi phút mà vẫn bị lỗi 429, mỗi lần phải chờ tới phút sau.
+- **Đo được:** gửi liên tiếp các yêu cầu 28 nghìn token thì bị chặn khi tổng trong phút khoảng 200 nghìn token. Mục cũ ghi 20 lượt mỗi phút chỉ đúng với yêu cầu ngắn.
+- **Đã sửa:** bài màn hình chỉ giữ 2 ảnh chụp gần nhất, bớt khoảng 4 nghìn token mỗi lượt.
+- **Lần sau:** muốn chạy nhanh thì giảm token mỗi lượt. Chạy nhiều hơn 2 bài song song chỉ làm mọi bài chậm lại.
