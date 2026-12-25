@@ -282,7 +282,7 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 ### 40. Bài màn hình hết giờ vì xem từng trang một (25/12/2026) · Đã sửa, đang chạy thử
 
 - **Chuyện gì:** mỗi lần gọi chỉ mở một trang nên 3 đơn hàng tốn 48 bước, hết giờ trước khi ghi báo cáo. Hai lần bấm bị chặn oan vì cờ `commits` nằm bên trong thao tác.
-- **Đã sửa:** cứ 3 lần xem lẻ liên tiếp thì nhắc gộp 2 đến 4 trang; nhận cờ `commits` ở cả hai chỗ.
+- **Đã sửa:** cứ 3 lần xem lẻ liên tiếp (kể cả đọc quy chế từng nấc cuộn) thì nhắc gộp 2 đến 4 màn hình; nhận cờ `commits` ở cả hai chỗ.
 
 ### 41. Tự viết lại phần đọc HTML để kiểm tra (25/12/2026) · Đã sửa
 

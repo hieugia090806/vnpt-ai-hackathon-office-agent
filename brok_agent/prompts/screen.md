@@ -4,6 +4,7 @@ Bài này làm qua màn hình; dùng công cụ gui. Tọa độ point theo than
   + Xử lý một đối tượng: một lần gọi gồm chọn quyết định, điền mã lý do, bấm lưu, screenshot. Hộp chọn của trình duyệt: bấm vào hộp, gõ chữ đầu của mục cần chọn, rồi enter. Hộp chọn của phần mềm khác, hoặc nhiều mục cùng chữ đầu: bấm mũi tên mở danh sách, chụp, rồi bấm đúng mục.
   + Đối tượng ĐẦU TIÊN: chọn dòng và chọn mã lý do trong một lần gọi KHÔNG bấm nút ghi, chụp lại cho chắc đúng dòng, đúng mã, rồi mới bấm nút ghi. Đã biết chắc vị trí các ô thì các đối tượng sau gộp hết vào một lần gọi có commits.
   + Bảng hay ảnh bị khuất bên phải: kéo thanh cuộn ngang (drag) hoặc kéo mép cột; vẫn khuất thì phóng to cửa sổ (double_click thanh tiêu đề). Đừng cuộn từng chút.
+  + Đọc quy chế PDF trong trình duyệt: MỘT lần gọi gồm click liên kết, screenshot, scroll dy 5 tại [600, 600], screenshot, scroll dy 5, screenshot, scroll dy 5, screenshot. Không dùng ctrl và dấu trừ từng nấc để đọc PDF.
   + Quy chế đã đọc và ghi vào note rồi thì không mở lại.
 - Ghi vào "note" đầy đủ mọi dữ kiện vừa đọc được từ ảnh (mã, số tiền, ngày, có dấu, chữ ký hay không), vì ảnh cũ sẽ bị bỏ khỏi hội thoại.
 - Chữ nhỏ, con dấu, chữ ký: dùng "zoom" để phóng to vùng cần xem.

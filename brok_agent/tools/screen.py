@@ -73,10 +73,10 @@ async def under_the_points(box: Container, state: State, llm: LLM, on_reply, act
     return False, f" Dưới điểm bấm (đọc trên màn hình trước khi chạy): {'; '.join(named)}." if named else ""
 
 
-NAVIGATING = ("goto", "click", "double_click", "fill", "key")
-ONE_BY_ONE = ("\n[{n} lần gọi liền chỉ xem mỗi lần một trang, mỗi lần mất khoảng 12 giây. Từ lần gọi tới hãy gộp: các trang còn cần xem (chi tiết từng đơn, "
-              "từng khách, hóa đơn, khoản thu...) mở 2-4 trang trong MỘT lần gọi: goto, screenshot, goto, screenshot... "
-              "Địa chỉ suy từ thanh địa chỉ trên ảnh, chỉ thay mã.]")
+NAVIGATING = ("goto", "click", "double_click", "fill", "key", "scroll")
+ONE_BY_ONE = ("\n[{n} lần gọi liền chỉ xem mỗi lần một màn hình, mỗi lần mất khoảng 12 giây. Từ lần gọi tới hãy gộp 2-4 màn hình trong MỘT lần gọi. "
+              "Đọc tài liệu: scroll, screenshot, scroll, screenshot, scroll, screenshot. Xem các đối tượng còn lại: mở đối tượng 1, screenshot, "
+              "mở đối tượng 2, screenshot... (trình duyệt thì mở bằng goto, địa chỉ suy từ thanh địa chỉ trên ảnh, chỉ thay mã).]")
 
 
 def pace_note(state: State, actions: list[dict]) -> str:
@@ -107,6 +107,5 @@ async def gui(box: Container, state: State, actions=None, note: str = "", zoom=N
     done = await box.helper("gui", {"actions": steps, "zoom": zoom if zoom and len(zoom) == 4 else None, "scale": "permille"}, 150)
     if commits:
         state.ledger.append(f"màn hình {json.dumps(actions, ensure_ascii=False)[:600]} | {note[:400]} -> {'đã bấm' if done['ok'] else 'có lỗi'}")
-    state.browser = state.browser or done["ok"] and any(a.get("type") == "goto" for a in steps)
-    tip = pace_note(state, steps) if state.browser and done["ok"] and not commits else ""
+    tip = pace_note(state, steps) if done["ok"] and not commits else ""
     return ToolResult(done["text"] + under + tip, done["ok"], await box.images(done.get("images", [])))
