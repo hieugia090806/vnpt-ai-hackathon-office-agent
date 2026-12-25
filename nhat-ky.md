@@ -350,3 +350,14 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 
 - **Chuyện gì:** V Pro chạy cùng một đoạn mã, nhận cùng một kết quả, từ giây 240 đến giây 440. Mỗi lần kết quả được chép lại thì mô hình càng dễ lặp tiếp.
 - **Đã sửa:** lần gọi giống hệt lần trước không được chép kết quả nữa, thay bằng lời nhắc chuyển sang bước khác, và lượt sau mô hình suy luận kỹ.
+
+### 54. Điền xong form rồi rời đi, mất chữ và kẹt hộp "Leave site?" (25/12/2026) · Đã sửa, đang chạy thử
+
+- **Chuyện gì:** agent điền mã lý do cho đơn thứ nhất, bị bước rà soát dừng lại, liền mở đơn thứ hai. Form bị xóa, trình duyệt hỏi có rời trang không, mất thêm bốn lần gọi và hết giờ.
+- **Đã sửa:** xem đủ mọi đối tượng rồi mới điền; khi bước rà soát dừng lại thì lưu ngay đối tượng đã chắc trước khi mở đối tượng khác.
+
+### 55. Hai bài chạy song song giành lượt của nhau (25/12/2026) · Đang theo dõi
+
+- **Chuyện gì:** cổng VNPT cho khoảng 200 nghìn token mỗi phút. Một bài có hội thoại dài dùng 40 nghìn token mỗi lần gọi, nên bài màn hình chạy cùng lúc bị báo 429 chín lần trong chín phút, chờ tổng cộng hơn hai phút rồi hết giờ.
+- **Đã loại trừ:** tham số `max_tokens` không ảnh hưởng (9 lần gọi liền với 50.000 đều qua).
+- **Cách tránh:** muốn điểm cao nhất thì chạy `-n 1`, chậm hơn nhưng không bài nào phải chờ.

@@ -146,7 +146,8 @@ async def gui(box: Container, state: State, actions=None, note: str = "", zoom=N
     if note:
         state.facts.append(note)
     if commits and state.gate():
-        return ToolResult(load("gate"), ok=False)
+        return ToolResult(load("gate") + "\nFORM VỪA ĐIỀN VẪN CÒN TRÊN MÀN HÌNH nhưng chưa lưu, rời trang là mất. Nếu riêng đối tượng này đã chắc thì gọi lại y nguyên "
+                          "lần vừa rồi NGAY để lưu nó, sau đó mới mở các đối tượng khác còn thiếu dữ kiện.", ok=False)
     steps = [with_xy(a) for a in actions if isinstance(a, dict)]
     stop, under = await under_the_points(box, state, llm, on_reply, steps, commits) if llm else (False, "")
     if stop:
