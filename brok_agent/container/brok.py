@@ -10,6 +10,7 @@ Only the standard library is required. openpyxl comes from container/libs; witho
 import base64
 import csv
 import hashlib
+import html
 import html.parser
 import importlib.util
 import io
@@ -59,9 +60,10 @@ def clip(text, limit, hint=""):
 
 
 def unique(folder, name):
+    """A new file name; the process number keeps helpers that run at the same time apart."""
     folder = HOME / folder
     folder.mkdir(parents=True, exist_ok=True)
-    return folder / f"{int(time.time() * 1000) % 10**9:09d}_{re.sub(r'[^A-Za-z0-9._-]+', '_', name)[-60:]}"
+    return folder / f"{int(time.time() * 1000) % 10**9:09d}_{os.getpid()}_{re.sub(r'[^A-Za-z0-9._-]+', '_', name)[-60:]}"
 
 
 # ---------------------------------------------------------------- documents
@@ -305,6 +307,17 @@ def cmd_read(a):
 
 # ---------------------------------------------------------------- web
 
+def few(fields):
+    """An editable grid has one field per row: two of a kind are enough to show how the others are named."""
+    kinds, out = {}, []
+    for field in fields:
+        kind = re.sub(r"\d+", "0", field.partition("=")[0])
+        kinds[kind] = kinds.get(kind, 0) + 1
+        if kinds[kind] <= 2:
+            out.append(field)
+    return out + [f"và {n - 2} trường nữa kiểu {k[:40]}" for k, n in kinds.items() if n > 2]
+
+
 class Compact(html.parser.HTMLParser):
     """HTML to short text that keeps what an agent needs: tables, links, struck text, form fields."""
 
@@ -331,6 +344,8 @@ class Compact(html.parser.HTMLParser):
             self.put("\n# ")
         elif tag in ("p", "div", "li", "br", "blockquote", "pre", "section", "dt", "dl"):
             self.put("\n")
+        elif tag == "dd":
+            self.put(": ")
         elif tag == "table":
             self.table = []
             self.put("\n")
@@ -347,20 +362,31 @@ class Compact(html.parser.HTMLParser):
         elif tag == "img":
             self.put(f"[ảnh {a.get('src', '')} {a.get('alt', '')}]")
         elif tag == "form":
-            self.form = {"method": a.get("method", "get").upper(), "action": a.get("action", ""), "fields": [], "buttons": []}
+            self.form = {"method": a.get("method", "get").upper(), "action": a.get("action", ""), "fields": [], "hidden": {}, "asks": False}
             self.forms.append(self.form)
             self.put("\n<form>")
         elif tag == "input":
             kind = a.get("type", "text")
+            if self.form is not None and a.get("name"):
+                if kind == "hidden":
+                    self.form["hidden"][a["name"]] = a.get("value", "")
+                elif kind != "submit":
+                    self.form["asks"] = True
             if kind in ("checkbox", "radio"):
                 self.field(a.get("name"), f"={a.get('value', 'on')} ({kind}{', đang chọn' if 'checked' in a else ''})")
             elif kind == "submit":
                 self.field(a.get("name"), f"={a.get('value', '')} (nút)")
             else:
                 self.field(a.get("name"), f"={a.get('value', '')!r} ({kind})")
+                if kind != "hidden" and a.get("value"):     # an editable grid shows its values in boxes
+                    self.put(f"‹{a['value']}›")
         elif tag == "textarea":
+            if self.form is not None:
+                self.form["asks"] = True
             self.field(a.get("name"), " (textarea)")
         elif tag == "select":
+            if self.form is not None:
+                self.form["asks"] = True
             self.select = {"name": a.get("name"), "options": []}
         elif tag == "option" and self.select is not None:
             self.select["options"].append([a.get("value"), "", "selected" in a])
@@ -391,9 +417,12 @@ class Compact(html.parser.HTMLParser):
             options = [f"{v if v is not None else t.strip()}{'' if v in (None, t.strip()) else ':' + t.strip()}{'*' if s else ''}"
                        for v, t, s in self.select["options"]]
             self.field(self.select["name"], f" (chọn: {' / '.join(options)})")
+            chosen = next((f"{v or ''}{' ' if v and t.strip() and v != t.strip() else ''}{t.strip() if t.strip() != v else ''}" for v, t, on in self.select["options"] if on), "")
+            if chosen:
+                self.put(f"‹{chosen}›")
             self.select = None
         elif tag == "form" and self.form is not None:
-            self.put(f"\n<FORM {self.form['method']} {self.form['action']} | {'; '.join(self.form['fields']) or 'không có trường'}>\n")
+            self.put(f"\n<FORM {self.form['method']} {self.form['action']} | {'; '.join(few(self.form['fields'])) or 'không có trường'}>\n")
             self.form = None
 
     def handle_data(self, data):
@@ -469,6 +498,239 @@ def tables(url):
     return compact(get(url)).tables
 
 
+# ---------------------------------------------------------------- web overview
+
+SITE = HOME / "site"
+RISKY = re.compile(r"logout|dang-xuat|signout|delete|remove|/xoa|cancel|/huy|approve|reject|/duyet$|tu-choi", re.I)
+STATIC = re.compile(r"\.(css|js|ico|svg|woff2?|map)$", re.I)
+FILE_NAME = re.compile(r"[^\s/\\]+\.(pdf|png|jpe?g|webp|xlsx|csv|xml|docx|txt|json|zip)", re.I)
+
+
+PAGER = re.compile(r"(?:\s*\[\d+\]\([^)]*\)){3,}")       # the row of links to pages 2, 3, 4...
+
+
+def url_origin(url):
+    return "{0.scheme}://{0.netloc}".format(urllib.parse.urlsplit(url))
+
+
+class Overview:
+    """Reads a business web app once (GET only) so that the model does not have to discover it page by page."""
+
+    def __init__(self, start, seconds=30, max_pages=600):
+        self.start, self.end, self.left = absolute(start), time.monotonic() + seconds, max_pages
+        self.origin = url_origin(self.start)
+        self.pages, self.data, self.files, self.posts, self.missed, self.scripts = {}, {}, {}, {}, {}, []
+        (SITE / "files").mkdir(parents=True, exist_ok=True)
+
+    def many(self, urls):
+        """Fetch in parallel; answers in the order of the urls, None when out of time or failed."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        def one(url):
+            if time.monotonic() > self.end or self.left <= 0:
+                return None
+            self.left -= 1
+            try:
+                answer = fetch(urllib.parse.urljoin(self.origin, url), timeout=10)
+                return answer if answer[0] < 400 else None
+            except Exception:
+                return None
+        with ThreadPoolExecutor(8) as pool:
+            return list(pool.map(one, urls))
+
+    def keep_file(self, url, body):
+        parts = urllib.parse.urlsplit(url)
+        named = [v for _, v in urllib.parse.parse_qsl(parts.query) if FILE_NAME.fullmatch(v)]
+        name = named[0] if named else Path(urllib.parse.unquote(parts.path)).name or "tep"
+        target = SITE / "files" / name
+        target.write_bytes(body)
+        self.files[name] = str(target)
+
+    def crawl(self):
+        queue, seen, variants = [self.start], {self.start}, {}
+        while queue and time.monotonic() < self.end and self.left > 0:
+            batch, queue = queue[:40], queue[40:]
+            for url, answer in zip(batch, self.many(batch)):
+                if not answer:
+                    continue
+                _, final, kind, body = answer
+                if "html" not in kind:
+                    if "json" not in kind and "javascript" not in kind and "css" not in kind:
+                        self.keep_file(final, body)
+                    continue
+                source = body.decode("utf-8", "replace")
+                view = compact(source)
+                self.pages[url[len(self.origin):] or "/"] = PAGER.sub(" …", view.text())
+                for form in view.forms:
+                    if form["method"] == "POST":
+                        shape = re.sub(r"(?<=/)[^/]*\d[^/]*", "{mã}", form["action"] or urllib.parse.urlsplit(url).path)
+                        self.posts.setdefault(shape, "; ".join(re.sub(r"='[^']*' \((?=hidden)", "=... (", f)[:300] for f in few(form["fields"])) or "không có trường")
+                self.scripts += [urllib.parse.urljoin(final, x) for x in re.findall(r"<script[^>]+src=[\"']([^\"']+)", source)]
+                for link in re.findall(r"<(?:a|img|iframe|frame)\b[^>]*?\b(?:href|src)=[\"']([^\"'#]+)", source):
+                    link = urllib.parse.urljoin(final, html.unescape(link))
+                    parts = urllib.parse.urlsplit(link)
+                    if not link.startswith(self.origin + "/") or link in seen or STATIC.search(parts.path) or RISKY.search(link):
+                        continue
+                    shape = re.sub(r"(?<=[/=])[^/=&]*\d[^/=&]*", "{mã}", link[len(self.origin):])
+                    variants[shape] = variants.get(shape, 0) + 1
+                    if variants[shape] > 120:       # one long list must not use up the room of all others
+                        self.missed[shape] = self.missed.get(shape, 0) + 1
+                        continue
+                    seen.add(link)
+                    queue.append(link)
+
+    def read_api(self):
+        """A one-page app: its script names the JSON paths."""
+        script = "\n".join(a[3].decode("utf-8", "replace") for a in self.many(list(dict.fromkeys(self.scripts))[:5]) if a)
+        paths = sorted(set(re.findall(r"[\"'`](/api/[\w/.-]*[\w-])[\"'`?]", script)))
+        for path, answer in zip(paths, self.many(paths)):
+            if not answer or "json" not in answer[2]:
+                continue
+            page = json.loads(answer[3])
+            self.data[path] = page
+            if not (isinstance(page, dict) and isinstance(page.get("items"), list)):
+                continue
+            items, following = page["items"], page.get("nextOffset")
+            while following and time.monotonic() < self.end:
+                more = self.many([f"{path}?offset={following}"])[0]
+                if not more:
+                    break
+                page = json.loads(more[3])
+                items += page.get("items") or []
+                following = page.get("nextOffset")
+            self.data[path] = items
+        for path, items in list(self.data.items()):
+            keys = [i.get("id") or i.get("code") for i in items if isinstance(i, dict)] if isinstance(items, list) else []
+            if not keys or path + "/${" not in script:
+                continue
+            details = self.many([f"{path}/{urllib.parse.quote(str(k), safe='')}" for k in keys])
+            self.data[path] = [json.loads(d[3]) if d and "json" in d[2] else i for d, i in zip(details, items)]
+        folder = re.search(r"/api/[\w/.-]*(?:attachments|files)/(?=\$\{)", script)
+        if folder:
+            names = sorted(set(n for n in strings(self.data) if FILE_NAME.fullmatch(n)))
+            for name, answer in zip(names, self.many([folder.group(0) + urllib.parse.quote(n) for n in names])):
+                if answer:
+                    self.keep_file("/" + urllib.parse.quote(name), answer[3])
+        known = [p for p in self.data]
+        for hit in re.finditer(r"api\([\"'`](/api/[^\"'`]+)[\"'`],\s*([^)]{0,80})\)", script):
+            path = re.sub(r"\$\{[^}]*(?:\([^)]*\))?\}", "{mã}", hit.group(1))
+            if any(path == k or path.startswith(k + "/") for k in known) or path.rsplit("/", 1)[0] in known:
+                before = script[max(0, hit.start() - 700):hit.start()]
+                names = re.findall(r"name: \"(\w+)\", label: \"([^\"]*)\"", before[before.rfind("dialog("):] if "dialog(" in before else "")
+                fixed = hit.group(2).lstrip().startswith("{")      # a literal body, not the values of a dialog
+                self.posts.setdefault(path, "json: " + (hit.group(2) if fixed else "; ".join(f"{n} ({label})" for n, label in names) or "xem trong script"))
+
+    def report(self, budget):
+        SITE.mkdir(parents=True, exist_ok=True)
+        (SITE / "pages.json").write_text(json.dumps(self.pages, ensure_ascii=False, indent=0), "utf-8")
+        (SITE / "api.json").write_text(json.dumps(self.data, ensure_ascii=False, indent=0), "utf-8")
+        out = [f"### Toàn cảnh phần mềm {self.origin} (đã tải sẵn bằng GET{'; CHƯA HẾT, còn trang chưa tải' if time.monotonic() > self.end or self.left <= 0 else ''})"]
+        if self.data:
+            out.append(f"Dữ liệu JSON đầy đủ, kể cả chi tiết từng bản ghi: {SITE}/api.json = {{đường dẫn: danh sách}}.")
+        else:
+            out.append(f"Toàn văn {len(self.pages)} trang: {SITE}/pages.json = {{đường dẫn: văn bản}}; trong script dùng brok.site() để lấy dict này.")
+        if self.missed:
+            out.append("CHƯA tải hết, cần thì tự mở tiếp: " + "; ".join(f"{k} còn ít nhất {n} trang" for k, n in self.missed.items()))
+        if self.files:
+            out.append(f"Tệp đính kèm đã tải về {SITE}/files: {', '.join(sorted(self.files))}")
+        if self.posts:
+            out.append("Thao tác ghi thấy trên phần mềm (POST đường dẫn | trường):\n" + "\n".join(f"- {k} | {v}" for k, v in sorted(self.posts.items())))
+        sections = self.page_groups() if not self.data else [
+            (f"{k} ({len(v)} bản ghi)" if isinstance(v, list) else k, [json.dumps(i, ensure_ascii=False) for i in (v if isinstance(v, list) else [v])])
+            for k, v in self.data.items() if v]
+        room = budget - sum(map(len, out))
+        # Small groups are shown whole; what they leave is shared by the large ones.
+        texts = sorted(((title, "\n".join(parts), parts) for title, parts in sections), key=lambda x: len(x[1]))
+        shown = {}
+        for n, (title, text, parts) in enumerate(texts):
+            share = max(300, room // (len(texts) - n))
+            shown[title] = text if len(text) <= share else head(parts, share)
+            room -= len(shown[title])
+        for title, _ in sections:
+            out.append(f"--- {title}\n{shown[title]}")
+        return "\n".join(out)
+
+    def page_groups(self):
+        """Pages of one kind together, their common lines once, pages that can still be acted on first."""
+        groups, bodies = {}, {}
+        for path, text in self.pages.items():
+            body = "\n".join(line for line in text.splitlines()[1:] if not line.startswith("<FORM"))
+            if bodies.setdefault(body, path) == path:       # the same page under a second address is left out
+                groups.setdefault(re.sub(r"(?<=[/=])[^/=&]*\d[^/=&]*", "{mã}", path), []).append((path, text.splitlines()))
+        out = []
+        for kind, pages in groups.items():
+            if len(pages) < 3:
+                out += [(path, [f"[{path}] " + "\n".join(lines)]) for path, lines in pages]
+                continue
+            common = set(pages[0][1]).intersection(*(lines for _, lines in pages[1:]))
+            active = [p for p in pages if any(line.startswith("<FORM POST") for line in p[1])]
+            title = f"{kind} ({len(pages)} trang)"
+            if active and len(active) < len(pages):
+                title = f"{kind} ({len(pages)} trang; {len(active)} trang còn thao tác được xếp trước: {', '.join(p.rsplit('/', 1)[-1].rsplit('=', 1)[-1] for p, _ in active[:40])})"
+                pages = active + [p for p in pages if p not in active]
+            parts = ["Dòng có ở mọi trang loại này: " + " ⏎ ".join(line for line in pages[0][1] if line in common)] if common else []
+            out.append((title, parts + [f"[{path}]\n" + "\n".join(line for line in lines if line not in common) for path, lines in pages]))
+        return out
+
+
+def head(parts, limit):
+    """Whole records from the start, then how many are missing."""
+    kept, used = [], 0
+    for part in parts:
+        if used + len(part) > limit:
+            break
+        kept.append(part)
+        used += len(part) + 1
+    if not kept:
+        return clip(parts[0], limit, "; đọc đủ trong tệp JSON nêu trên")
+    return "\n".join(kept) + f"\n...[còn {len(parts) - len(kept)}/{len(parts)} mục, xem trong tệp JSON nêu trên]"
+
+
+def strings(value):
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, list):
+        for item in value:
+            yield from strings(item)
+    elif isinstance(value, str):
+        yield value
+
+
+def site():
+    """For scripts of the model: {path: text} of every page read at the start, or {path: records} for a JSON app."""
+    data = json.loads((SITE / "api.json").read_text("utf-8"))
+    return data or json.loads((SITE / "pages.json").read_text("utf-8"))
+
+
+def overview(url, budget=16000, seconds=20):
+    site_view = Overview(url, seconds)
+    site_view.crawl()
+    if len(site_view.pages) <= 2 and site_view.scripts:
+        site_view.read_api()
+    papers = []
+    for name, path in sorted(site_view.files.items())[:8]:
+        if Path(path).suffix.lower() in IMAGE_EXT:
+            continue
+        try:
+            papers.append(f"--- tệp đính kèm {path}\n{clip(read_any(Path(path)), 1800)}")
+        except Exception as e:
+            papers.append(f"--- tệp đính kèm {path}: không đọc được: {type(e).__name__}")
+    papers = clip("\n".join(papers), budget // 2)
+    return site_view.report(budget - len(papers)) + ("\n" + papers if papers else "")
+
+
+def confirmation(parsed, request, final):
+    """The request that finishes a write when the software only answered with an "are you sure" page: a form with nothing to
+    fill in that repeats every field just sent and adds at least one. None when the answer is an ordinary page."""
+    plain = lambda value: " ".join(str(value).split())
+    sent = {k: v for k, v in (request.get("data") or {}).items() if not isinstance(v, (list, dict))}
+    for form in parsed.forms:
+        hidden = form["hidden"]
+        if sent and form["method"] == "POST" and not form["asks"] and set(hidden) > set(sent) and all(plain(hidden[k]) == plain(v) for k, v in sent.items()):
+            return {"url": urllib.parse.urljoin(final, form["action"]), "method": "POST", "data": {**hidden, **sent}}
+    return None
+
+
 def cmd_http(a):
     limit = int(a.get("max_chars") or 7000)
     requests = a["requests"]
@@ -486,7 +748,10 @@ def cmd_http(a):
         results.append({"status": status})
         if "html" in kind or "json" in kind or kind.startswith("text/plain"):
             raw = body.decode("utf-8", "replace")
-            text = compact(raw).text() if "html" in kind else raw
+            parsed = compact(raw) if "html" in kind else None
+            text = parsed.text() if parsed else raw
+            if parsed and method != "GET" and status < 400 and (again := confirmation(parsed, r, final)):
+                results[-1]["confirm"] = again
             if a.get("grep"):
                 lines = [line for line in text.splitlines() if re.search(a["grep"], line, re.I)]
                 text = f"[{len(lines)} dòng khớp {a['grep']!r}]\n" + "\n".join(lines)
@@ -496,13 +761,14 @@ def cmd_http(a):
             saved.parent.mkdir(parents=True, exist_ok=True)
             saved.write_bytes(body)
             text = f"[đã lưu tệp đính kèm vào {saved}, {len(body)} byte, {kind}]\n{read_any(saved)}"
-        cap = share if method == "GET" else min(share, 1500)
+        cap = share if method == "GET" else 260 if a.get("brief_writes") else min(share, 1500)
         if len(text) > cap:
             full = unique("web", "trang.txt")
             full.write_text(text, "utf-8")
             text = clip(text, cap, f"; toàn văn ở {full}, lọc bằng grep")
         where = "" if final.rstrip("/") == absolute(r["url"]).rstrip("/") else f" (chuyển tới {final})"
-        out.append(f"## {method} {r['url']} -> {status}{where}\n{text}")
+        waiting = " CHƯA LƯU, phần mềm hỏi xác nhận" if results[-1].get("confirm") else ""
+        out.append(f"## {method} {r['url']} -> {status}{where}{waiting}\n{text}")
     return {"ok": all(r["status"] and r["status"] < 400 for r in results), "text": "\n\n".join(out), "results": results}
 
 
@@ -555,6 +821,45 @@ def cmd_image(a):
         except Exception as e:
             notes.append(f"{spec}: không xử lý được ảnh ({type(e).__name__}: {e})")
     return {"ok": bool(images), "text": "\n".join(notes), "images": images}
+
+
+def scanned():
+    """Pictures and PDF pages whose text only a model can read, the documents nearest to the statement first."""
+    found, seen = [], {}
+    roots = [p for p in APP.rglob("*") if p.is_file() and OUTPUT not in p.parents]
+    roots += [p for p in (SITE / "files").glob("*") if p.is_file()]
+    for path in sorted(roots, key=lambda p: (p.parent != APP / "files", str(p))):
+        kind = path.suffix.lower()
+        if kind != ".pdf" and kind not in IMAGE_EXT:
+            continue
+        digest = hashlib.md5(path.read_bytes()).hexdigest()
+        if digest in seen:
+            found.append({"path": str(path), "same": seen[digest]})
+            continue
+        seen[digest] = str(path)
+        if kind != ".pdf":
+            frames = len(sh_text(["identify", "-format", "x\n", str(path)]).split())
+            found += [{"path": str(path) + (f"#{n}" if frames > 1 else "")} for n in range(1, frames + 1)]
+            continue
+        pictures = set(pdf_images(path))
+        texts = sh_text(["pdftotext", str(path), "-"]).split("\f")
+        for n in range(1, pdf_pages(path) + 1):
+            if n in pictures or not (texts[n - 1] if n <= len(texts) else "").strip():
+                found.append({"path": f"{path}#{n}"})
+    return found
+
+
+def cmd_pack(a):
+    """Many small pictures of pages in one file, because every download costs time."""
+    done = cmd_image({"paths": a["paths"], "max_side": 1300})
+    if len(done["images"]) != len(a["paths"]):
+        return {"ok": False, "text": done["text"]}
+    target = unique("img", "trang.zip")
+    with zipfile.ZipFile(target, "w") as z:
+        for n, path in enumerate(done["images"]):
+            z.write(path, f"{n:03d}.jpg")
+            Path(path).unlink()
+    return {"ok": True, "text": "", "pack": str(target)}
 
 
 # ---------------------------------------------------------------- screen
@@ -704,6 +1009,24 @@ def normalise(action, size, scale):
     return {"type": kind, **a}
 
 
+def cmd_aim(a):
+    """What lies under the points about to be clicked: small enlarged cut-outs with a ring, and a digest to recognise them again."""
+    screen = HttpScreen() if screen_kind() == "http" else LocalScreen()
+    full = unique("img", "ngam.png")
+    screen.shot(full)
+    images, digests = [], []
+    for x, y in a["points"][:6]:
+        px, py = round(x / 1000 * screen.size[0]), round(y / 1000 * screen.size[1])
+        cut = unique("img", "ngam_nho.png")
+        left, top = max(0, px - 130), max(0, py - 45)
+        sh(["convert", str(full), "-crop", f"260x90+{left}+{top}", "+repage", str(cut)])
+        digests.append(hashlib.sha256(sh(["convert", str(cut), "rgb:-"]).stdout + f"{px - left},{py - top}".encode()).hexdigest())
+        mark(cut, [(px - left, py - top)])
+        sh(["convert", str(cut), "-resize", "300%", str(cut)])
+        images.append(str(cut))
+    return {"ok": True, "text": "", "images": images, "digests": digests}
+
+
 def cmd_gui(a):
     kind = screen_kind()
     if not kind:
@@ -824,19 +1147,22 @@ def cmd_look(a):
         budget -= len(text)
         out.append(f"\n### {path}\n{text}")
     if kind == "web":
+        seen_urls = []
         for url in list(dict.fromkeys(re.findall(r"https?://[\w.-]+(?::\d+)?[^\s`\"')<>,]*", instruction)))[:3]:
-            url = url.rstrip(".")
+            url = url.rstrip(".,;")
             if "gui.local" in url:
                 continue
             origin = HOME / "origin"
             if not origin.exists():
                 origin.write_text(url)
+            if any(seen_url.startswith(url_origin(url)) for seen_url in seen_urls):
+                continue
+            seen_urls.append(url)
             try:
-                status, _, _, body = fetch(url)
-                out.append(f"\n### Trang {url} -> {status}\n{clip(compact(body.decode('utf-8', 'replace')).text(), 2500)}")
+                out.append("\n" + overview(url, budget=max(12_000, budget)))
             except Exception as e:
-                out.append(f"\n### Trang {url} -> lỗi {e}")
-    result = {"ok": True, "text": "\n".join(out), "kind": kind, "screen": screen, "images": []}
+                out.append(f"\n### Trang {url} -> lỗi {type(e).__name__}: {e}")
+    result = {"ok": True, "text": "\n".join(out), "kind": kind, "screen": screen, "images": [], "scans": scanned()}
     if screen:
         result["size"] = list((HttpScreen if screen == "http" else LocalScreen).size)
         try:
@@ -955,7 +1281,7 @@ def tree_all(root):
     return [f"{p.relative_to(root)} ({p.stat().st_size} B)" for p in sorted(Path(root).rglob("*")) if p.is_file()]
 
 
-COMMANDS = {"look": cmd_look, "read": cmd_read, "http": cmd_http, "image": cmd_image, "gui": cmd_gui, "check": cmd_check}
+COMMANDS = {"look": cmd_look, "read": cmd_read, "http": cmd_http, "image": cmd_image, "pack": cmd_pack, "gui": cmd_gui, "aim": cmd_aim, "check": cmd_check}
 
 
 def main():

@@ -13,27 +13,28 @@ class Config:
     hard_deadline: float = 545      # stop the loop whatever its state
     return_by: float = 580          # run() returns by then even if a command is still going
     call_timeout: float = 100       # one answer from the gateway
+    first_word_timeout: float = 18  # silence before the first attempt at an answer begins; most start within 5 s
     stall_timeout: float = 25       # silence before or inside an answer; the gateway sometimes hangs, then another model is asked
 
     max_steps: int = 45
     max_corrections: int = 2
     rethink_after: int = 12         # steps on a file task before the stronger model takes a careful look, then every 6 steps
-    token_cap_files: int = 350_000
-    token_cap_web: int = 500_000
-    token_cap_screen: int = 800_000
+    token_cap_files: int = 1_500_000
+    token_cap_web: int = 1_500_000
+    token_cap_screen: int = 1_500_000
 
     # Models by role: "swift", "pro" or "flash", matched against the names in VNPTAI_MODELS.
-    model_files: str = "swift"
+    model_files: str = "pro"
     model_web: str = "pro"
     model_screen: str = "pro"
-    model_plan: str = "swift"
+    model_plan: str = "pro"
     model_review: str = "pro"
     model_summary: str = "flash"
 
     # Reasoning for ordinary steps: "off", "low", "medium" or "xhigh". Flash and Swift only know on and off.
     reasoning_files: str = "off"
-    reasoning_web: str = "low"
-    reasoning_screen: str = "low"
+    reasoning_web: str = "off"
+    reasoning_screen: str = "off"
     reasoning_plan: str = "medium"
     reasoning_decide: str = "medium"
     reasoning_review: str = "medium"

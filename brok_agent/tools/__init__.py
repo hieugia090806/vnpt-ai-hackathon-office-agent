@@ -39,7 +39,7 @@ async def run_tool(call: ToolCall, box: Container, state: State, llm: LLM, on_re
     function = RUN[call.name]
     accepted = inspect.signature(function).parameters
     arguments = {k: v for k, v in call.arguments.items() if k in accepted and k not in ("box", "state", "llm", "on_reply")}
-    if call.name == "read_images":
+    if call.name in ("read_images", "gui"):
         arguments |= {"llm": llm, "on_reply": on_reply}
     try:
         return await function(box, state, **arguments)

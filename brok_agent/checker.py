@@ -1,6 +1,8 @@
 """Step 4: check what is really in the container. Code first; a model judges only what code cannot."""
 from __future__ import annotations
 
+import re
+import unicodedata
 from dataclasses import dataclass, field
 
 from .conversation import image_message
@@ -26,7 +28,7 @@ async def check_files(box: Container, outputs: list[str]) -> CheckResult:
 async def check_meaning(llm: LLM, instruction: str, seen: Look, plan: Plan, state: State, evidence: str, summary: str,
                         images: list[bytes], facts: list[str], on_reply) -> list[str]:
     """A second reader that sees the statement and the evidence, not the reasoning of the first."""
-    values = {"instruction": instruction, "plan": plan.text() or "(không có)", "look": seen.text[:18_000], "facts": "\n".join(facts)[-9000:] or "(không có)",
+    values = {"instruction": instruction, "plan": plan.text() or "(không có)", "look": seen.text[:48_000], "facts": "\n".join(facts)[-9000:] or "(không có)",
               "ledger": "\n".join(state.ledger)[-9000:] or "(không có thao tác ghi)", "evidence": evidence[:14_000] or "(đề không yêu cầu tệp)", "summary": summary[:4000]}
     text = load("review")
     for name, value in values.items():      # not str.format: the prompt and the values hold braces
@@ -39,4 +41,23 @@ async def check_meaning(llm: LLM, instruction: str, seen: Look, plan: Plan, stat
         return []
     data = json_in(reply.content) or {}
     issues = data.get("issues") or []
-    return [str(i) for i in issues][:8] if data.get("pass") is False and isinstance(issues, list) else []
+    if data.get("pass") is not False or not isinstance(issues, list):
+        return []
+    given = words(" ".join(values.values()))
+    return [f"{i.get('issue')} (căn cứ: {i.get('quote')})" if isinstance(i, dict) else str(i) for i in issues if supported(i, given)][:8]
+
+
+def words(text: str) -> str:
+    return " ".join(re.findall(r"\w+", unicodedata.normalize("NFC", text).lower()))
+
+
+def supported(issue, given: str) -> bool:
+    """A reviewer that has not seen a scanned rule tends to invent one, and a wrong objection can undo correct work. So an
+    objection counts only when the sentence it quotes really stands in what the reviewer was given."""
+    if not isinstance(issue, dict):
+        return True
+    quote = words(str(issue.get("quote") or "")).split()
+    if len(quote) < 3:
+        return bool(quote) and " ".join(quote) in given
+    parts = [" ".join(quote[n:n + 3]) for n in range(len(quote) - 2)]
+    return sum(part in given for part in parts) >= 0.7 * len(parts)

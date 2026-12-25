@@ -63,10 +63,9 @@ Lần đầu bài `d1.tra-cuu-doanh-so` chỉ được 0.375, vì agent bỏ só
 Chưa thử, hoặc chưa đủ để kết luận:
 
 - Hai bài mẫu `d4` và `d5`: chưa chạy vì môi trường thử thiếu tệp đính kèm.
-- Bài màn hình desktop nhiều đối tượng: bài 2 đơn đã mất hơn 8 phút trên giới hạn 10 phút, nên bài nhiều đơn hơn dễ hết giờ.
-- Điểm của 100 bài công khai: batch `b0001` đã chạy đủ 100/100 bài trên Codespaces nhưng chưa nộp nên chưa có điểm. Có 4 lượt kết thúc bằng lỗi hết giờ, xem mục 22 trong `nhat-ky.md`.
+- Điểm của 100 bài công khai: batch `b0001` (bản 1.0) được 80,3 điểm trên cổng nộp bài, 9 bài hết giờ hoặc lỗi. Bản 1.1 sửa các lỗi tìm được từ batch đó (mục 21 đến 36 trong `nhat-ky.md`) nhưng chưa chạy lại đủ 100 bài, nên chưa có điểm mới.
 - Các bài màn hình khi container không có mạng. `openpyxl` đi kèm agent nên bài Excel không cần tải gì; thư viện phụ (pandas, python-docx, pdfplumber) chỉ được cài khi có mạng.
-- Mô hình Pro đôi lúc treo. Sau 25 giây im lặng agent gọi lại, lần thứ hai thì chuyển sang Swift, nên bài màn hình có thể chậm hoặc kém chính xác hơn.
+- Mô hình Pro đôi lúc treo. Sau 18 đến 25 giây im lặng agent gọi lại, lần thứ hai thì chuyển sang Swift, nên bài màn hình có thể chậm hoặc kém chính xác hơn.
 
 ## Cấu trúc thư mục
 

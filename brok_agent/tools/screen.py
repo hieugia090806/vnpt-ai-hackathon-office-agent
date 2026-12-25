@@ -2,7 +2,12 @@
 from __future__ import annotations
 
 import json
+import re
 
+import openai
+
+from ..conversation import image_message
+from ..llm import LLM, ContextTooLong, OutOfTime, json_in
 from ..prompts import load
 from .base import Container, State, ToolResult
 
@@ -35,7 +40,41 @@ def with_xy(action: dict) -> dict:
     return a
 
 
-async def gui(box: Container, state: State, actions=None, note: str = "", zoom=None, commits: bool = False) -> ToolResult:
+AIM = ("Mỗi ảnh là một mảnh màn hình phần mềm; điểm sắp bấm là TÂM vòng tròn đỏ. Với từng ảnh cho biết tâm vòng đỏ nằm trên phần tử nào. "
+       "Chỉ trả JSON: {\"anh\": [{\"chu\": \"chữ trên phần tử\", \"loai\": \"nut|o_nhap|hop_chon|dong|lien_ket|trong\"}, ...]}, đúng thứ tự ảnh.")
+COMMITTING = re.compile(r"^\W*(duyệt|phê duyệt|chấp thuận|từ chối|gửi|lưu|ghi nhận|xác nhận|đồng ý|hoàn tất|đóng yêu cầu|cập nhật|xóa|hủy đơn|hủy phiếu|"
+                        r"approve|reject|submit|save|send|confirm|ok)\b", re.I)
+
+
+async def under_the_points(box: Container, state: State, llm: LLM, on_reply, actions: list[dict]) -> tuple[bool, str]:
+    """Names what a harmless call is about to click, read on the screen as it is before the call. Points can be off by a whole
+    row, and a click that slips onto a committing button cannot be undone, so such a call is stopped. Any failure lets it through."""
+    points = [(a["x"], a["y"]) for a in actions if "click" in str(a.get("type")) and isinstance(a.get("x"), (int, float)) and isinstance(a.get("y"), (int, float))]
+    if not points:
+        return False, ""
+    try:
+        aim = await box.helper("aim", {"points": points}, 30)
+        images = await box.images(aim.get("images", []))
+        new = [i for i, d in enumerate(aim.get("digests", [])) if d not in state.seen_points]
+        found = []
+        if new and len(images) == len(aim["digests"]):
+            reply = await llm.call([image_message(AIM, [images[i] for i in new])], role="swift", max_tokens=600, on_reply=on_reply)
+            found = (json_in(reply.content) or {}).get("anh") or []
+    except (openai.APIError, OutOfTime, ContextTooLong, KeyError, RuntimeError):
+        return False, ""
+    for i, what in zip(new, found):
+        if isinstance(what, dict) and what.get("loai") == "nut" and COMMITTING.search(str(what.get("chu"))):
+            return True, (f"CHƯA CHẠY thao tác nào. Điểm {[round(v) for v in points[i]]} đang nằm trên nút '{what['chu']}', bấm vào là ghi nhận ngay và thường không sửa được, "
+                    "mà lần gọi này không đặt commits. Nếu định bấm ô hoặc hộp chọn khác thì xem lại ảnh dưới đây và nhắm lại; "
+                    "nếu đúng là muốn bấm nút này thì gọi lại với commits: true.")
+        if isinstance(what, dict):
+            state.seen_points[aim["digests"][i]] = str(what.get("chu") or "chỗ trống")[:60]
+    named = [f"{[round(v) for v in point]} = {state.seen_points[d]!r}" for point, d in zip(points, aim.get("digests", [])) if d in state.seen_points]
+    return False, f" Dưới điểm bấm (đọc trên màn hình trước khi chạy): {'; '.join(named)}." if named else ""
+
+
+async def gui(box: Container, state: State, actions=None, note: str = "", zoom=None, commits: bool = False, llm: LLM | None = None,
+              on_reply=None) -> ToolResult:
     if isinstance(actions, str):
         actions = json.loads(actions, strict=False)
     actions = [actions] if isinstance(actions, dict) else actions or []
@@ -43,7 +82,12 @@ async def gui(box: Container, state: State, actions=None, note: str = "", zoom=N
         state.facts.append(note)
     if commits and state.gate():
         return ToolResult(load("gate"), ok=False)
-    done = await box.helper("gui", {"actions": [with_xy(a) for a in actions], "zoom": zoom if zoom and len(zoom) == 4 else None, "scale": "permille"}, 150)
+    steps = [with_xy(a) for a in actions if isinstance(a, dict)]
+    stop, under = await under_the_points(box, state, llm, on_reply, steps) if llm and not commits else (False, "")
+    if stop:
+        now = await box.helper("gui", {"actions": [], "zoom": None, "scale": "permille"}, 60)
+        return ToolResult(under, False, await box.images(now.get("images", [])))
+    done = await box.helper("gui", {"actions": steps, "zoom": zoom if zoom and len(zoom) == 4 else None, "scale": "permille"}, 150)
     if commits:
         state.ledger.append(f"màn hình {json.dumps(actions, ensure_ascii=False)[:600]} | {note[:400]} -> {'đã bấm' if done['ok'] else 'có lỗi'}")
-    return ToolResult(done["text"], done["ok"], await box.images(done.get("images", [])))
+    return ToolResult(done["text"] + under, done["ok"], await box.images(done.get("images", [])))

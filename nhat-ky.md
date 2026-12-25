@@ -163,22 +163,101 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 - **Lỗi tìm ra khi kiểm tra, đã sửa:** tệp .doc, .odt, .rtf, .pptx không đọc được; ảnh TIFF nhiều trang chỉ xem được trang đầu; tên tệp có dấu `#` bị hiểu nhầm thành số trang; không xoay được ảnh nằm ngang.
 - **Lần sau:** LibreOffice trong container chỉ có phần Word và Excel, không có phần trình chiếu. ImageMagick ở đó không ghi được PDF. Cần PDF thì xuất từ LibreOffice.
 
-### 21. Bài màn hình `d2.duyet-chi-quy` hết giờ khi còn 1 trên 5 phiếu (24/12/2026) · Chưa sửa
+### 21. Bài màn hình `d2.duyet-chi-quy` hết giờ khi còn 1 trên 5 phiếu (24/12/2026) · Đã sửa trong bản sau `b0001`
 
-- **Chuyện gì:** chạy thử trên máy đám mây, agent dừng ở giây 540 với lỗi `APITimeoutError`, còn một phiếu chưa xử lý, tốn 397 nghìn token. Trước đó cùng ngày, bài này làm xong trong 406 giây.
-- **Nguyên nhân:** mô hình Pro trả lời chậm, thường 10 đến 30 giây mỗi lượt, và treo 5 lần. Khoảng 6 lượt bị mất vào việc cuộn ngang khung phiếu, vì bấm chưa trúng thanh cuộn.
-- **Cần sửa:** giảm số lượt cho mỗi phiếu và có cách cuộn ngang chắc chắn hơn.
-- **Lần sau:** đo thời gian bài màn hình nhiều lần, vì tốc độ của Pro thay đổi trong ngày.
+- **Chuyện gì:** chạy thử trên máy đám mây, agent dừng ở giây 540 với lỗi `APITimeoutError`, còn một phiếu chưa xử lý, tốn 397 nghìn token.
+- **Nguyên nhân:** mô hình Pro bật suy luận nên mỗi lượt mất 10 đến 30 giây, có lúc 80 giây. Khoảng 6 lượt bị mất vào việc cuộn ngang khung phiếu.
+- **Đã sửa:** tắt suy luận ở các bước thao tác, chỉ bật khi lập kế hoạch, khi quyết định và khi soát lại; dặn cách cuộn ngang.
+- **Lần sau:** đo thời gian từng lượt, vì suy luận là phần tốn giờ nhất.
 
-### 22. Batch `b0001`: 4 lượt kết thúc bằng lỗi (24-25/12/2026) · Chưa sửa, chưa rõ nguyên nhân
+### 22. Batch `b0001`: 9 bài không làm xong (24-25/12/2026) · Đã tìm ra nguyên nhân
 
-- **Chuyện gì:** batch chạy đủ 100/100 trên Codespaces. Bảng tổng kết ghi 2 `APITimeoutError` và 2 `AgentTimeoutError`. Chưa biết là những bài nào, và con số này tính cho cả batch hay chỉ phần chạy tiếp.
-- **Nguyên nhân có thể, chưa xác nhận:** `APITimeoutError` là cổng VNPT không trả lời kịp, giống mục 21. `AgentTimeoutError` là vượt giới hạn thời gian của bộ kit, dù agent được đặt để tự dừng ở giây 580; chưa biết vì sao nó không dừng kịp.
-- **Ảnh hưởng:** bộ kit không chạy lại hai loại lỗi này, kể cả khi dùng `track2 batch resume`.
-- **Lần sau:** xem `scripts/summary.py jobs/b0001` để biết bài nào lỗi, rồi đọc `trial.log` của bài đó trước khi sửa.
+- **Chuyện gì:** bảng tổng kết có 9 bài lỗi hoặc hết giờ, phần lớn là bài d5 và bài web.
+- **Nguyên nhân:** 2 lỗi `AgentTimeoutError` là do máy Codespace đứng khoảng 12 phút giữa chừng, không phải do agent. Các bài còn lại hết giờ vì suy luận chậm (mục 21) và vì bài có 58 đến 133 trang quét (mục 25).
+- **Lần sau:** khi chạy batch, đừng để máy ngủ hay đóng tab Codespace. Bộ kit không chạy lại hai loại lỗi hết giờ.
 
 ### 23. Môi trường của `d1.duyet-phieu-chi-gui.s0104` không khởi động được (24-25/12/2026) · Đã chạy lại, chưa rõ nguyên nhân
 
 - **Chuyện gì:** container của bài không lên được, nên agent chưa bắt đầu. `track2 batch resume` tự chạy lại bài này.
 - **Nguyên nhân:** chưa xác nhận. Chưa đọc được log của lần hỏng.
 - **Lần sau:** sau mỗi batch, chạy `track2 batch resume` một lần trước khi đóng gói, để các bài hỏng do môi trường được chạy lại.
+
+### 24. Trần token quá thấp làm khoảng 30 bài phải kết thúc vội (25/12/2026) · Đã sửa
+
+- **Chuyện gì:** nhiều bài trong `b0001` nhận câu "sắp hết giờ" dù mới chạy vài phút.
+- **Nguyên nhân:** trần token cho mỗi bài đặt quá thấp. Chạm trần thì agent bị bắt chốt kết quả ngay.
+- **Đã sửa:** nâng trần lên 1,5 triệu token. Trần này chỉ còn để chặn vòng lặp, không để tiết kiệm.
+- **Lần sau:** độ chính xác chiếm 70% điểm vòng 2, token chỉ 10%.
+
+### 25. Bài có nhiều trang quét bị hết giờ (25/12/2026) · Đã sửa
+
+- **Chuyện gì:** 10 bài công khai có 58 đến 133 trang quét. Agent mở từng ảnh, mỗi lượt vài trang, nên hết giờ khi chưa đọc xong.
+- **Đã sửa:** trước khi lập kế hoạch, Flash chép chữ của mọi trang quét, chạy song song và lưu thành một tệp. Đo thử trên 10 trang thì Flash, Swift và Pro chép giống nhau, Flash nhanh nhất.
+- **Lần sau:** đếm trang quét trước, đừng để mô hình mở từng trang.
+
+### 26. Bài web mất nhiều lượt chỉ để dò trang (25/12/2026) · Đã sửa
+
+- **Chuyện gì:** agent mở từng trang danh sách, trang chi tiết, rồi mới bắt đầu tính. Bản dò trang đầu tiên còn bỏ sót thư vì chặn theo đường dẫn.
+- **Đã sửa:** công cụ tự đọc hết các trang bằng GET trong tối đa 20 giây rồi đưa bản tóm tắt cho mô hình. Trang nào không kịp đọc thì ghi rõ.
+- **Lần sau:** số trang giới hạn theo dạng đường dẫn có tham số, không theo phần đường dẫn chung.
+
+### 27. Mô hình nhẹ hiểu sai quy chế trong bài bảng tính và bài tệp (25/12/2026) · Đã sửa
+
+- **Chuyện gì:** đối chiếu với bản tự tính, vài bài bảng tính và bài khôi phục sao lưu của `b0001` bị sai dù agent báo xong. Có bài bỏ qua một câu ghi đè nằm trong ghi chú, có bài trộn tệp của các chuỗi sao lưu cũ.
+- **Nguyên nhân:** Swift không suy luận khi lập kế hoạch và khi làm.
+- **Đã sửa:** bài tệp dùng Pro. Kế hoạch do Pro lập có suy luận, và phải ghi cách hiểu từng điều của quy chế cùng hệ quả.
+- **Lần sau:** agent báo "xong" không có nghĩa là đúng. Phải tự tính lại vài bài để đối chiếu.
+
+### 28. Người soát lỗi tự nghĩ ra quy định (25/12/2026) · Đã sửa
+
+- **Chuyện gì:** quy chế là bản quét nên bước soát không có toàn văn. Nó đoán ra quy định và đẩy agent sửa kết quả đúng thành sai.
+- **Đã sửa:** mỗi góp ý phải kèm trích dẫn. Mã chương trình kiểm tra trích dẫn có thật trong tài liệu, không có thì bỏ góp ý đó.
+- **Lần sau:** không tin góp ý của mô hình khi không có câu gốc làm căn cứ.
+
+### 29. Bấm nhầm nút vì danh sách thả xuống che hoặc lệch (25/12/2026) · Đã sửa
+
+- **Chuyện gì:** agent định chọn lý do trong danh sách nhưng lại bấm trúng nút từ chối, nên lý do lưu sai.
+- **Đã sửa:** trước mỗi lần bấm, công cụ cắt vùng ảnh quanh điểm bấm và hỏi Swift dưới đó là gì. Nếu là nút ghi mà mô hình chưa khai là thao tác ghi thì chặn lại.
+- **Lần sau:** thao tác không hoàn tác được phải kiểm trước khi bấm, không phải sau.
+
+### 30. Bài phần mềm báo xong khi chưa làm gì trên phần mềm (25/12/2026) · Đã sửa
+
+- **Chuyện gì:** có bài đã ghi báo cáo nhưng chưa bấm duyệt hay gửi. Khi cổng VNPT lỗi ở phút cuối, agent coi như đã xong nên bộ kit không chạy lại.
+- **Đã sửa:** với bài phần mềm, lỗi cổng chỉ được bỏ qua khi đã có ít nhất một thao tác ghi. Nếu chưa có thì báo đúng tên lỗi để bộ kit chạy lại.
+
+### 31. Gõ tay từng thư khi phải gửi hàng chục thư (25/12/2026) · Đã sửa
+
+- **Chuyện gì:** một bài cần 25 thư. Mô hình viết đủ 25 thư, bị giữ lại để rà soát, viết lại từ đầu thì câu trả lời quá dài và bị cắt.
+- **Đã sửa:** agent ghép thư bằng script, lưu thành tệp rồi gửi một lần. Lô bị giữ lại thì gửi tiếp bằng một tham số, không phải viết lại.
+- **Lần sau:** việc lặp nhiều thì để mã làm, mô hình chỉ quyết định.
+
+### 32. Đọc trang quét song song nhưng bị sót 56 trên 76 trang (25/12/2026) · Đã sửa
+
+- **Chuyện gì:** phần chép trang quét mới làm báo chỉ đọc được 20 trang, không ghi lỗi gì.
+- **Nguyên nhân:** bốn tiến trình cùng tạo tên tệp theo mili giây nên trùng tên và ghi đè lên nhau. Lỗi bị nuốt mất trong tác vụ chạy nền.
+- **Đã sửa:** tên tệp có thêm số tiến trình, lỗi được ghi ra log, trang chưa đọc được thì đọc lại một lần.
+- **Lần sau:** chạy song song thì tên tệp không được chỉ dựa vào thời gian. Tác vụ nền phải ghi lỗi ra log.
+
+### 33. Mã trên ảnh bị mô hình tự thêm dấu (25/12/2026) · Đã sửa
+
+- **Chuyện gì:** mã viết không dấu trên trang quét được chép thành có dấu (kiểu DH thành ĐH), nên mã trong tệp kết quả sai một ký tự. Chạy ba lần thì hai lần sai.
+- **Đã sửa:** lời dặn chép mã đúng từng ký tự; trang nào có ô chỉ gồm một mã viết hoa có dấu thì được đọc lại riêng.
+- **Lần sau:** so kết quả giữa nhiều lần chạy, chỗ nào khác nhau thì mở ảnh gốc ra xem.
+
+### 34. Phân loại câu viết tự do bằng từ khóa (25/12/2026) · Đã sửa lời dặn, còn theo dõi
+
+- **Chuyện gì:** agent viết bộ dò từ khóa cho cột trạng thái, câu "chưa…", "thiếu…" hay "không hủy" bị hiểu ngược. Agent tự thấy sai rồi sửa đi sửa lại nhiều lượt, tốn hơn 200 giây.
+- **Đã sửa:** dặn đọc từng câu rồi ghi thành bảng tra đủ mọi giá trị, không dùng từ khóa.
+
+### 35. Mô hình viết mã thay vì lập kế hoạch (25/12/2026) · Đã sửa
+
+- **Chuyện gì:** ở bước lập kế hoạch, Pro viết luôn cả bài giải bằng Python, mất 75 đến 85 giây rồi phải hỏi lại.
+- **Đã sửa:** câu cuối của yêu cầu nhắc rõ lượt này chỉ lập kế hoạch, trả lời bằng JSON.
+- **Lần sau:** yêu cầu về định dạng đặt ở cuối tin nhắn, sau phần dữ liệu dài.
+
+### 36. Trang "xác nhận thao tác" bị tính là đã lưu (25/12/2026) · Đã sửa
+
+- **Chuyện gì:** có phần mềm trả về trang hỏi lại sau mỗi lần gửi. Agent xác nhận các phiếu nhưng quên xác nhận thư, nên không thư nào được gửi. Hộp "đã gửi" trống mà agent vẫn báo xong.
+- **Nguyên nhân:** công cụ thấy mã HTTP 200 thì ghi là đã gửi, rồi chặn lần gửi lại vì tưởng trùng.
+- **Đã sửa:** công cụ nhận ra trang xác nhận, ghi rõ CHƯA LƯU, và cho xác nhận tất cả bằng một lần gọi. Còn thao tác chờ xác nhận thì chưa cho kết thúc.
+- **Lần sau:** HTTP 200 không có nghĩa là đã lưu. Đọc lại danh sách trên phần mềm sau khi ghi.

@@ -39,7 +39,7 @@ class Trajectory:
         step = {"source": "agent", "model_name": reply.model, "message": reply.content or "", "llm_call_count": 1,
                 "metrics": {"prompt_tokens": reply.prompt_tokens, "completion_tokens": reply.completion_tokens},
                 "extra": {"response_id": reply.id, "purpose": purpose, "finish_reason": reply.finish_reason,
-                          "reasoning": reply.effort, "seconds": round(reply.seconds, 2)}}
+                          "reasoning": reply.effort, "seconds": round(reply.seconds, 2), "waited": round(reply.waited, 2)}}
         if reply.reasoning:
             step["reasoning_content"] = reply.reasoning
         if reply.tool_calls:

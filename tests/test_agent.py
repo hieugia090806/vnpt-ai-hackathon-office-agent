@@ -174,7 +174,14 @@ async def test_a_reply_that_was_cut_off_is_not_run_or_kept(make_run):
 
 async def test_a_long_file_task_gets_a_careful_look(make_run):
     look = [answer("", ("run_command", {"command": f"echo {n}"})) for n in range(4)]
-    run, client = await make_run(PLAN, *look, config=Config(max_steps=4, rethink_after=2))
+    run, client = await make_run(PLAN, *look, config=Config(max_steps=4, rethink_after=2, model_files="swift", reasoning_files="off"))
     await run.go()
     models = [r["model"] for r in client.requests[1:]]
     assert ["pro" in m for m in models] == [False, False, True, False]
+
+
+def test_an_objection_needs_a_real_quote():
+    given = checker.words("Điều 2: chỉ dùng các gói gắn liền theo chuỗi goi_cha từ một bản TOAN_PHAN hợp lệ.")
+    assert checker.supported({"issue": "sai", "quote": "chỉ dùng các gói gắn liền theo chuỗi goi_cha"}, given)
+    assert not checker.supported({"issue": "sai", "quote": "phải áp dụng mọi gói theo thứ tự thời gian"}, given)
+    assert not checker.supported({"issue": "sai"}, given)

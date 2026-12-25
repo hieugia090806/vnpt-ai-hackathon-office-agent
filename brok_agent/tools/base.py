@@ -81,8 +81,11 @@ class State:
     decide_next: bool = False       # the next model call should reason carefully
     ledger: list[str] = field(default_factory=list)
     sent: set[str] = field(default_factory=set)
+    held: list[dict] = field(default_factory=list)      # the writes stopped by the gate, so that they need not be written again
+    held_reason: str = ""
     facts: list[str] = field(default_factory=list)
     readings: dict[str, str] = field(default_factory=dict)
+    seen_points: dict[str, str] = field(default_factory=dict)      # cut-out of the screen under a click: what is there
 
     def gate(self) -> bool:
         """True when the first write has to wait for a review of all decisions."""

@@ -1,3 +1,4 @@
+import io
 import json
 import zipfile
 
@@ -7,11 +8,13 @@ from brok_agent.config import Config
 from brok_agent.container import brok
 from brok_agent.conversation import Conversation, image_message, size
 from brok_agent.planner import expected_outputs
-from brok_agent.tools import run_tool, schemas
+from brok_agent.tools import images, run_tool, schemas
 from brok_agent.tools.base import HELPER, HELPER_SOURCE, HOME, Container, State
 from brok_agent.tools.screen import with_xy
 from brok_agent.tools.shell import writes_to_site
 from brok_agent.llm import ToolCall
+
+from .conftest import answer
 
 
 @pytest.fixture
@@ -52,6 +55,53 @@ async def test_first_write_waits_for_a_review_and_duplicates_are_stopped(box, mo
     assert (await use(box, state, "http_request", **write, reason="Điều 1")).ok
     assert not (await use(box, state, "http_request", **write, reason="Điều 1")).ok    # the same again
     assert len(sent) == 1 and len(state.ledger) == 1
+
+
+async def test_many_writes_come_from_a_file_and_need_not_be_written_again(box, monkeypatch):
+    sent = []
+
+    async def helper(command, arguments, timeout=60):
+        sent.extend(arguments["requests"])
+        return {"ok": True, "text": "xong", "results": [{"status": 200}] * len(arguments["requests"])}
+
+    monkeypatch.setattr(box, "helper", helper)
+    state = State(Config(), kind="web")
+    assert not (await use(box, state, "http_request", send_held=True)).ok       # nothing is held yet
+    await box.put(json.dumps([{"url": "/thu", "method": "POST", "data": {"so": str(n)}} for n in range(20)]), "/tmp/brok/work/gui.json")
+    held = await use(box, state, "http_request", requests_file="/tmp/brok/work/gui.json", reason="Điều 1")
+    assert not held.ok and not sent
+    assert (await use(box, state, "http_request", send_held=True)).ok and len(sent) == 20 == len(state.ledger)
+    assert not (await use(box, state, "http_request", requests_file="/tmp/brok/work/gui.json", reason="Điều 1")).ok     # the same again
+
+
+CONFIRM = """<h1>Xác nhận</h1><form method="post" action="/thu/gui"><input type="hidden" name="den" value="a@b.vn"><input type="hidden" name="noi_dung" value="dòng 1
+dòng 2"><input type="hidden" name="xac_nhan" value="1"><button type="submit">Xác nhận</button></form>"""
+
+
+def test_an_are_you_sure_page_is_not_a_saved_write():
+    sent = {"data": {"den": "a@b.vn", "noi_dung": "dòng 1\r\ndòng 2"}}
+    again = brok.confirmation(brok.compact(CONFIRM), sent, "http://shop.local/thu/gui")
+    assert again == {"url": "http://shop.local/thu/gui", "method": "POST", "data": {**sent["data"], "xac_nhan": "1"}}
+    filled_in_again = CONFIRM.replace('type="hidden" name="den"', 'type="text" name="den"')     # a rejected form shown again
+    assert brok.confirmation(brok.compact(filled_in_again), sent, "http://shop.local/thu/gui") is None
+    assert brok.confirmation(brok.compact(CONFIRM), {"data": {"den": "khac@b.vn"}}, "http://shop.local/") is None
+
+
+async def test_waiting_confirmations_are_sent_with_one_call(box, monkeypatch):
+    calls = []
+
+    async def helper(command, arguments, timeout=60):
+        calls.append(arguments["requests"])
+        results = [{"status": 200} if "xac_nhan" in r["data"] else {"status": 200, "confirm": {**r, "data": {**r["data"], "xac_nhan": "1"}}} for r in arguments["requests"]]
+        return {"ok": True, "text": "trang", "results": results}
+
+    monkeypatch.setattr(box, "helper", helper)
+    state = State(Config(), kind="web", gate_shown=True)
+    write = {"requests": [{"method": "POST", "url": "/duyet", "data": {"ma": n}} for n in "AB"], "reason": "Điều 1"}
+    first = await use(box, state, "http_request", **write)
+    assert "2/2 thao tác CHƯA LƯU" in first.text and not state.sent and len(state.held) == 2
+    await use(box, state, "http_request", send_held=True)
+    assert calls[1][0]["data"] == {"ma": "A", "xac_nhan": "1"} and len(state.sent) == 2 and not state.held
 
 
 async def test_writes_stay_inside_the_output_folder(box):
@@ -154,3 +204,32 @@ def test_slides_are_read_without_any_library(tmp_path):
         z.writestr("ppt/slides/slide2.xml", slide)
     text = brok.read(tmp_path / "a.pptx")
     assert "Doanh thu 45 tỷ" in text and text.index("45 tỷ") < text.index("10 tỷ")
+
+
+async def test_scanned_pages_that_failed_are_asked_for_again(box, make_llm, monkeypatch):
+    async def helper(command, arguments, timeout=60):
+        asked.append(len(arguments["paths"]))
+        if len(asked) == 1:
+            raise zipfile.BadZipFile("tệp hỏng")
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w") as z:
+            for n in range(len(arguments["paths"])):
+                z.writestr(f"{n:03d}.jpg", b"anh")
+        packs.append(data.getvalue())
+        return {"ok": True, "pack": str(len(packs) - 1)}
+
+    async def get(path):
+        return packs[int(path)]
+
+    asked, packs = [], []
+    monkeypatch.setattr(box, "helper", helper)
+    monkeypatch.setattr(box, "get", get)
+    llm, _ = make_llm(answer("=== 1\nchữ trang ba"), answer("=== 1\nchữ trang một\n=== 2\nchữ trang hai"))
+    monkeypatch.setattr(images, "PAGES_PER_CALL", 2)
+    text = await images.transcribe(box, llm, lambda reply: None, [{"path": f"a.pdf#{n}"} for n in (1, 2, 3)], 9000)
+    assert asked == [2, 1, 2] and "chữ trang hai" in text and "CHƯA đọc" not in text
+
+
+@pytest.mark.parametrize("text, doubtful", [("| ĐKTT | Hợp đồng |", True), ("DKTT | Hợp đồng", False), ("TỔNG CỘNG | 5 | ✓", False), ("Tên | ĐVT", False)])
+def test_codes_with_accents_are_read_again(text, doubtful):
+    assert images.accented_code(text) is doubtful

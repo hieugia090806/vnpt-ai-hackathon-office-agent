@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 from pathlib import Path
 
@@ -107,7 +108,8 @@ class Run:
         except openai.APIError as e:
             # Surface it under its own class so that the kit can rerun the task, unless only the last touches were missing.
             self.ended = f"lỗi gateway {type(e).__name__}"
-            if self.clock.elapsed < self.config.soft_deadline or not self.outputs:
+            acted = self.state.kind == "files" or self.state.ledger      # a report alone is not the work when the task is in an app
+            if self.clock.elapsed < self.config.soft_deadline or not self.outputs or not acted:
                 raise
             if (await checker.check_files(self.box, self.outputs)).problems:
                 raise
@@ -119,7 +121,7 @@ class Run:
         return lambda reply: self.log.reply(reply, purpose)
 
     async def work(self) -> None:
-        self.seen = await planner.look(self.box, self.instruction)
+        self.seen = await planner.look(self.box, self.instruction, self.llm, self.recorder("transcribe"))
         self.state.kind = kind = self.seen.kind
         self.last_images = self.seen.images
         self.plan = await planner.make_plan(self.llm, self.instruction, self.seen, self.recorder("plan"))
@@ -239,6 +241,12 @@ class Run:
                            "Báo cáo trong tệp không thay cho thao tác. Nếu đề yêu cầu thao tác thì làm ngay cho từng đối tượng và chụp lại để kiểm; "
                            "nếu đã bấm rồi hoặc đề không yêu cầu thì gọi finish lại." + "".join(f"\n- {p}" for p in found.problems)})
             return False
+        if self.state.kind == "web" and self.state.held and not self.asked_to_act and self.clock.left() > 30:
+            self.asked_to_act = True
+            waiting = "; ".join(f"{r['url']} {json.dumps(r.get('data') or r.get('json') or {}, ensure_ascii=False)[:150]}" for r in self.state.held[:6])
+            self.talk.add({"role": "user", "content": f"Chưa kết thúc: {len(self.state.held)} thao tác ghi còn CHƯA LƯU trên phần mềm ({waiting}). "
+                           "Nếu đề cần thì gọi http_request với send_held = true rồi đọc lại trạng thái; nếu bạn cố ý bỏ thì gọi finish lại."})
+            return False
         can_correct = self.corrections < self.config.max_corrections and self.clock.elapsed < self.config.soft_deadline and not self.warned
         if not issues and can_correct and self.corrections == 0 and self.clock.elapsed < self.config.review_deadline:
             images = self.last_images if self.state.kind == "screen" else []
@@ -253,7 +261,7 @@ class Run:
             self.corrections += 1
             self.state.decide_next = can_correct
             self.talk.add({"role": "user", "content": f"{source} nêu:\n" + "\n".join(f"- {i}" for i in issues)
-                           + "\nHãy đối chiếu từng điểm với tài liệu gốc. Điểm nào đúng thì sửa đúng chỗ đó; điểm nào không đúng thì bỏ qua. "
+                           + "\nHãy đối chiếu từng điểm với tài liệu gốc. Điểm nào tài liệu gốc xác nhận thì sửa đúng chỗ đó; điểm nào trái với câu chữ của tài liệu gốc, hoặc không có câu nào ủng hộ, thì GIỮ NGUYÊN kết quả. "
                            "Không gửi lại thao tác đã gửi. Sau đó gọi finish."})
             return False
         self.ended = "xong" if not issues else "xong, còn điểm chưa đạt"

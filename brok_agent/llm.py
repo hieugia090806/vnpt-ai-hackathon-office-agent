@@ -65,6 +65,7 @@ class Reply:
     effort: str
     seconds: float
     raw_calls: list[dict] = field(default_factory=list)
+    waited: float = 0.0
 
     def as_message(self) -> dict:
         message = {"role": "assistant", "content": self.content or None}
@@ -127,6 +128,7 @@ class Assembled:
         self.id = self.model = self.content = self.reasoning = self.finish_reason = ""
         self.calls: dict[int, dict] = {}
         self.usage = None
+        self.waited = 0.0       # seconds until the first piece
 
     def add(self, chunk) -> None:
         self.id = self.id or chunk.id or ""
@@ -172,6 +174,7 @@ class LLM:
         """One answer from a model. `on_reply` sees every answer received, including a discarded one, so that the
         trajectory holds each response id. Gateway errors that outlast the retries surface under their own class."""
         failures, limited, grown = 0, 0, False
+        pictures = any(isinstance(m.get("content"), list) for m in messages[-2:])     # reading pictures takes longer to start
         while True:
             if self.clock.left() < 8:
                 raise OutOfTime
@@ -186,11 +189,11 @@ class LLM:
                 await asyncio.sleep(pause + random.uniform(0, 1.5))
             started = time.monotonic()
             try:
-                response = await self.answer(messages, body)
+                response = await self.answer(messages, body, self.config.stall_timeout if failures or pictures else self.config.first_word_timeout)
             except openai.RateLimitError as e:
                 limited += 1
                 PACE.hit()
-                self.logger.warning("gateway: hết lượt gọi trong phút này, lần %d", limited)
+                self.logger.warning("gateway: hết lượt gọi trong phút này, lần %d: %s", limited, str(e)[:300])
                 if limited >= 8 or self.clock.left() < PACE.wait() + 30:
                     raise
                 continue
@@ -222,7 +225,7 @@ class LLM:
                 continue
             return reply
 
-    async def answer(self, messages: list[dict], body: dict):
+    async def answer(self, messages: list[dict], body: dict, first_word: float):
         """Collect a streamed answer. Streaming shows early that a request is stuck in the gateway's queue, which happens
         now and then and would otherwise cost the whole call timeout."""
         silent = httpx.Request("POST", "http://gateway")
@@ -230,11 +233,13 @@ class LLM:
         answer = Assembled()
         try:
             loop = asyncio.get_running_loop()
-            end = loop.time() + room
-            async with asyncio.timeout(min(room, self.config.stall_timeout)) as limit:
+            begin = loop.time()
+            end = begin + room
+            async with asyncio.timeout(min(room, first_word)) as limit:
                 stream = await self.client.chat.completions.create(messages=messages, timeout=room, **body)
                 async for chunk in stream:
                     limit.reschedule(min(end, loop.time() + self.config.stall_timeout))
+                    answer.waited = answer.waited or loop.time() - begin
                     answer.add(chunk)
         except TimeoutError as e:
             raise openai.APITimeoutError(silent) from e
@@ -269,4 +274,4 @@ class LLM:
         usage = response.usage
         return Reply(id=response.id, model=response.model, content=content.strip(), reasoning=reasoning, tool_calls=calls,
                      finish_reason=response.finish_reason, prompt_tokens=getattr(usage, "prompt_tokens", 0) or 0,
-                     completion_tokens=getattr(usage, "completion_tokens", 0) or 0, effort=effort, seconds=seconds, raw_calls=raw)
+                     completion_tokens=getattr(usage, "completion_tokens", 0) or 0, effort=effort, seconds=seconds, raw_calls=raw, waited=response.waited)
