@@ -361,3 +361,8 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 - **Chuyện gì:** cổng VNPT cho khoảng 200 nghìn token mỗi phút. Một bài có hội thoại dài dùng 40 nghìn token mỗi lần gọi, nên bài màn hình chạy cùng lúc bị báo 429 chín lần trong chín phút, chờ tổng cộng hơn hai phút rồi hết giờ.
 - **Đã loại trừ:** tham số `max_tokens` không ảnh hưởng (9 lần gọi liền với 50.000 đều qua).
 - **Cách tránh:** muốn điểm cao nhất thì chạy `-n 1`, chậm hơn nhưng không bài nào phải chờ.
+
+### 56. Tự viết regex tách dòng bảng, hỏng vì ô trống (25/12/2026) · Đã sửa
+
+- **Chuyện gì:** ô trống trong bảng hiện thành `| |` một dấu cách, regex của mô hình đòi hai dấu cách nên trượt mọi dòng. Mất 9 lần gọi để dò.
+- **Đã sửa:** thêm `brok.rows(đường dẫn)` trả bảng thành danh sách {tên cột: ô}, ô trống là chuỗi rỗng, và dặn không tách dòng bảng bằng regex.

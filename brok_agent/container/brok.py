@@ -3,7 +3,7 @@
 
 Two uses:
   * the harness runs `python3 /tmp/brok/brok.py <command> <base64 JSON>` and reads one JSON object back;
-  * scripts written by the model may `import brok` for read-only helpers: brok.page, brok.tables, brok.get, brok.read.
+  * scripts written by the model may `import brok` for read-only helpers: brok.page, brok.rows, brok.tables, brok.get, brok.read.
 
 Only the standard library is required. openpyxl comes from container/libs; without it spreadsheets are read as CSV and cannot be checked.
 """
@@ -498,6 +498,21 @@ def tables(url):
     return compact(get(url)).tables
 
 
+def rows(url, fresh=False):
+    """For scripts of the model: the table lines of a page as dicts {column title: cell text}, links as their text only.
+    Pages read at the start come from the saved copy; fresh=True asks the site again."""
+    path = urllib.parse.urlsplit(url)
+    path = path.path + ("?" + path.query if path.query else "")
+    saved = json.loads((SITE / "tables.json").read_text("utf-8")) if not fresh and (SITE / "tables.json").exists() else {}
+    out = []
+    for table in saved[path] if path in saved else tables(url):
+        lines = [[re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", cell) for cell in line] for line in table if line]
+        if len(lines) > 1:
+            titles = [title or f"cột {n}" for n, title in enumerate(lines[0], 1)]
+            out += [dict(zip(titles, line)) for line in lines[1:]]
+    return out
+
+
 # ---------------------------------------------------------------- web overview
 
 SITE = HOME / "site"
@@ -520,7 +535,7 @@ class Overview:
     def __init__(self, start, seconds=30, max_pages=600):
         self.start, self.end, self.left = absolute(start), time.monotonic() + seconds, max_pages
         self.origin = url_origin(self.start)
-        self.pages, self.data, self.files, self.posts, self.missed, self.scripts = {}, {}, {}, {}, {}, []
+        self.pages, self.tables, self.data, self.files, self.posts, self.missed, self.scripts = {}, {}, {}, {}, {}, {}, []
         (SITE / "files").mkdir(parents=True, exist_ok=True)
 
     def many(self, urls):
@@ -566,7 +581,8 @@ class Overview:
                     continue
                 source = body.decode("utf-8", "replace")
                 view = compact(source)
-                self.pages[url[len(self.origin):] or "/"] = PAGER.sub(" …", view.text())
+                path = url[len(self.origin):] or "/"
+                self.pages[path], self.tables[path] = PAGER.sub(" …", view.text()), view.tables
                 for form in view.forms:
                     if form["method"] == "POST":
                         shape = re.sub(r"(?<=/)[^/]*\d[^/]*", "{mã}", form["action"] or urllib.parse.urlsplit(url).path)
@@ -636,12 +652,13 @@ class Overview:
     def report(self, budget):
         SITE.mkdir(parents=True, exist_ok=True)
         (SITE / "pages.json").write_text(json.dumps(self.pages, ensure_ascii=False, indent=0), "utf-8")
+        (SITE / "tables.json").write_text(json.dumps(self.tables, ensure_ascii=False), "utf-8")
         (SITE / "api.json").write_text(json.dumps(self.data, ensure_ascii=False, indent=0), "utf-8")
         out = [f"### Toàn cảnh phần mềm {self.origin} (đã tải sẵn bằng GET{'; CHƯA HẾT, còn trang chưa tải' if time.monotonic() > self.end or self.left <= 0 else ''})"]
         if self.data:
             out.append(f"Dữ liệu JSON đầy đủ, kể cả chi tiết từng bản ghi: {SITE}/api.json = {{đường dẫn: danh sách}}.")
         else:
-            out.append(f"Toàn văn {len(self.pages)} trang: {SITE}/pages.json = {{đường dẫn: văn bản}}; trong script dùng brok.site() để lấy dict này.")
+            out.append(f"Toàn văn {len(self.pages)} trang: {SITE}/pages.json = {{đường dẫn: văn bản}}; trong script dùng brok.site() để lấy dict này, brok.rows(đường dẫn) để lấy bảng của một trang dưới dạng danh sách dict {{tên cột: ô}}.")
         if self.missed:
             out.append("CHƯA tải hết, cần thì tự mở tiếp: " + "; ".join(f"{k} còn ít nhất {n} trang" for k, n in self.missed.items()))
         if self.files:

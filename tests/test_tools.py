@@ -347,3 +347,15 @@ def test_open_records_at_the_end_of_a_long_list_are_read(tmp_path, monkeypatch):
     assert {"/don/DN-297", "/don/DN-299", "/don/DN-999"} <= set(view.pages)
     assert sum(view.missed.values()) == 900 + 1 - len(view.pages)
     assert "còn ít nhất" in view.report(8000)
+
+
+def test_table_lines_come_as_dicts_with_empty_cells(tmp_path, monkeypatch):
+    source = "<table><tr><th>Mã</th><th>Đơn</th><th>Ghi chú</th><th>Ngày</th></tr><tr><td>1</td><td><a href='/don/DH-1'>DH-1</a></td><td></td><td>2026-09-04</td></tr></table>"
+    monkeypatch.setattr(brok, "SITE", tmp_path / "site")
+    monkeypatch.setattr(brok, "fetch", lambda url, **_: (200, url, "text/html", source.encode()))
+    view = brok.Overview("http://shop.local/hoan-tien")
+    view.crawl()
+    view.report(3000)
+    monkeypatch.setattr(brok, "fetch", None)        # the saved copy is enough
+    want = [{"Mã": "1", "Đơn": "DH-1", "Ghi chú": "", "Ngày": "2026-09-04"}]
+    assert brok.rows("/hoan-tien") == want == brok.rows("http://shop.local/hoan-tien")
