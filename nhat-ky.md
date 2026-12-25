@@ -366,3 +366,18 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 
 - **Chuyện gì:** ô trống trong bảng hiện thành `| |` một dấu cách, regex của mô hình đòi hai dấu cách nên trượt mọi dòng. Mất 9 lần gọi để dò.
 - **Đã sửa:** thêm `brok.rows(đường dẫn)` trả bảng thành danh sách {tên cột: ô}, ô trống là chuỗi rỗng, và dặn không tách dòng bảng bằng regex.
+
+### 57. Dừng `track2` nhưng `harbor` vẫn chạy ngầm (25/12/2026) · Đang theo dõi
+
+- **Chuyện gì:** khi thử nghiệm, tắt tiến trình `track2 run` bằng `kill` thì tiến trình con `harbor` vẫn sống, chạy lại bài đó và giành lượt gọi của bài khác.
+- **Cách tránh:** dừng bằng một lần Ctrl+C trong terminal và chờ nó dọn xong. Nghi còn sót thì xem `ps aux | grep harbor`.
+
+### 58. Quên phần dồn vào từ tháng trước khi có ngày khóa sổ (25/12/2026) · Đang theo dõi
+
+- **Chuyện gì:** quy ước nói phiếu hoàn lập sau ngày khóa sổ thì trừ vào tháng lập phiếu. Agent bỏ đúng phiếu bị đẩy sang tháng sau nhưng quên phiếu của tháng trước bị đẩy vào tháng này. Sai một câu, điểm bài mẫu còn 0,375. Bước soát lỗi đáng lẽ bắt được thì lần thứ nhất không kịp giờ, lần thứ hai nghĩ quá 110 giây.
+- **Đã sửa:** bước lập kế hoạch phải viết đủ hai chiều vào công thức; bước soát lỗi quá giờ thì soát lại nhanh trong 40 giây, không bỏ luôn.
+
+### 59. Tính xong rồi còn đối chiếu đi đối chiếu lại (25/12/2026) · Đang theo dõi
+
+- **Chuyện gì:** bài mẫu `d1` có đáp số đúng từ giây 260 nhưng agent so chéo thêm sáu lần tới giây 500, không còn giờ cho bước soát lỗi.
+- **Đã sửa:** qua giây 270, bài tệp và bài web được nhắc: phần đã khớp thì không kiểm lại, đủ kết quả thì ghi và kết thúc.

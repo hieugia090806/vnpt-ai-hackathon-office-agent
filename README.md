@@ -86,7 +86,7 @@ Lần đầu bài `d1.tra-cuu-doanh-so` chỉ được 0.375, vì agent bỏ só
 Chưa thử, hoặc chưa đủ để kết luận:
 
 - Hai bài mẫu `d4` và `d5` đạt 1.0 với bản 1.0 trên Codespace của đội, chưa chạy lại với bản 1.1.
-- Đủ 100 bài với bản 1.1. Các lỗi đã sửa nằm ở mục 21 đến 56 trong `nhat-ky.md`.
+- Đủ 100 bài với bản 1.1. Các lỗi đã sửa nằm ở mục 21 đến 59 trong `nhat-ky.md`.
 - Các bài màn hình khi container không có mạng. `openpyxl` đi kèm agent nên bài Excel không cần tải gì; thư viện phụ (pandas, python-docx, pdfplumber) chỉ được cài khi có mạng.
 - Mô hình Pro đôi lúc treo. Sau 18 đến 25 giây im lặng agent gọi lại, lần thứ hai thì chuyển sang Swift, nên bài màn hình có thể chậm hoặc kém chính xác hơn.
 

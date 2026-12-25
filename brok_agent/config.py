@@ -8,6 +8,7 @@ from dataclasses import dataclass, fields
 @dataclass(frozen=True)
 class Config:
     # Seconds since run() started. The kit stops a run at 600 s and does not rerun it.
+    wrap_up: float = 270            # file and web tasks: no more second checks of settled numbers
     soft_deadline: float = 470      # tell the model to write its results and finish
     review_deadline: float = 430    # no new review or correction round after this
     hard_deadline: float = 545      # stop the loop whatever its state

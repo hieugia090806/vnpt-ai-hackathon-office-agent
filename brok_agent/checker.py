@@ -36,8 +36,9 @@ async def check_files(box: Container, outputs: list[str], instruction: str = "")
 
 
 async def check_meaning(llm: LLM, instruction: str, seen: Look, plan: Plan, state: State, evidence: str, summary: str,
-                        images: list[bytes], facts: list[str], on_reply) -> list[str]:
-    """A second reader that sees the statement and the evidence, not the reasoning of the first."""
+                        images: list[bytes], facts: list[str], on_reply, quick: bool = False) -> list[str]:
+    """A second reader that sees the statement and the evidence, not the reasoning of the first. quick: a short look without
+    reasoning, for when the careful one did not end in time."""
     values = {"instruction": instruction, "plan": plan.text() or "(không có)", "look": seen.text[:48_000], "facts": "\n".join(facts)[-9000:] or "(không có)",
               "ledger": "\n".join(state.ledger)[-9000:] or "(không có thao tác ghi)", "evidence": evidence[:14_000] or "(đề không yêu cầu tệp)", "summary": summary[:4000]}
     text = load("review")
@@ -46,7 +47,8 @@ async def check_meaning(llm: LLM, instruction: str, seen: Look, plan: Plan, stat
     messages = [{"role": "system", "content": "Bạn là kiểm soát viên nội bộ, chính xác và công bằng."},
                 image_message(text, images) if images else {"role": "user", "content": text}]
     try:
-        reply = await llm.call(messages, role=llm.config.model_review, effort=llm.config.reasoning_review, max_tokens=8000, on_reply=on_reply)
+        reply = await llm.call(messages, role=llm.config.model_review, effort="off" if quick else llm.config.reasoning_review,
+                               max_tokens=2500 if quick else 8000, on_reply=on_reply)
     except ContextTooLong:
         return []
     data = json_in(reply.content) or {}

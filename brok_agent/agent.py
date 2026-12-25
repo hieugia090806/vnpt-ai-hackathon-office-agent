@@ -97,7 +97,7 @@ class Run:
         self.corrections = 0
         self.recent: list[str] = []
         self.last_images: list[bytes] = []
-        self.warned = self.nudged = self.asked_to_act = False
+        self.warned = self.nudged = self.asked_to_act = self.halfway = False
         self.last_call, self.same = None, 0
 
     async def go(self) -> None:
@@ -139,6 +139,10 @@ class Run:
             if kind == "files" and n >= self.config.rethink_after and (n - self.config.rethink_after) % 6 == 0 and not self.warned:
                 self.talk.add({"role": "user", "content": RETHINK})
                 self.state.decide_next = True
+            if kind != "screen" and self.clock.elapsed > self.config.wrap_up and not self.halfway and not self.warned:
+                self.halfway = True
+                self.talk.add({"role": "user", "content": f"Đã qua {int(self.clock.elapsed)} giây trong tổng số khoảng {int(self.config.hard_deadline)} giây. Phần nào đề yêu cầu mà chưa làm thì làm tiếp, gộp vào ít lần gọi. "
+                               "Con số nào đã tính xong và khớp thì KHÔNG đối chiếu lại bằng cách khác nữa. Đã đủ kết quả thì ghi ngay và gọi finish, để bước kiểm tra độc lập còn đủ giờ."})
             if await self.step():
                 return
         self.ended = "hết số bước"
@@ -261,12 +265,16 @@ class Run:
         can_correct = self.corrections < self.config.max_corrections and self.clock.elapsed < self.config.soft_deadline and not self.warned
         if not issues and can_correct and self.corrections == 0 and self.clock.elapsed < self.config.review_deadline:
             images = self.last_images if self.state.kind == "screen" else []
-            try:
-                async with asyncio.timeout(self.config.review_timeout):
-                    issues = await checker.check_meaning(self.llm, self.instruction, self.seen, self.plan, self.state, found.evidence, summary, images,
-                                                         self.state.facts, self.recorder("review"))
-            except (openai.APIError, OutOfTime, TimeoutError) as e:        # the work is done; a failed review must not void it
-                self.logger.warning("không gọi được bước kiểm tra: %s", type(e).__name__)
+            for quick in (False, True):
+                try:
+                    async with asyncio.timeout(self.config.review_timeout if not quick else 40):
+                        issues = await checker.check_meaning(self.llm, self.instruction, self.seen, self.plan, self.state, found.evidence, summary,
+                                                             images, self.state.facts, self.recorder("review"), quick)
+                    break
+                except (openai.APIError, OutOfTime, TimeoutError) as e:        # the work is done; a failed review must not void it
+                    self.logger.warning("không gọi được bước kiểm tra: %s", type(e).__name__)
+                    if self.clock.elapsed > self.config.review_deadline:
+                        break
             source = "Người kiểm tra độc lập (có thể nhầm)"
         odd = found.odd if can_correct and self.corrections == 0 else []
         # A missing file is worth one more try even when late.
