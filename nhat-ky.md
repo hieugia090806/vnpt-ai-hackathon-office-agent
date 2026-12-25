@@ -268,3 +268,13 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 - **Đo được:** gửi liên tiếp các yêu cầu 28 nghìn token thì bị chặn khi tổng trong phút khoảng 200 nghìn token. Mục cũ ghi 20 lượt mỗi phút chỉ đúng với yêu cầu ngắn.
 - **Đã sửa:** bài màn hình chỉ giữ 2 ảnh chụp gần nhất, bớt khoảng 4 nghìn token mỗi lượt.
 - **Lần sau:** muốn chạy nhanh thì giảm token mỗi lượt. Chạy nhiều hơn 2 bài song song chỉ làm mọi bài chậm lại.
+
+### 38. Trang quan trọng bị xếp sau hàng chục phiếu phụ (25/12/2026) · Đã sửa
+
+- **Chuyện gì:** bài có hơn 100 trang quét, bản chép không đủ chỗ trong tin đầu nên phiếu chính bị cắt. Agent đọc lướt lại và ghi sai một giờ (thiếu số phút).
+- **Đã sửa:** tệp được đề nêu tên xếp trước, loạt phiếu đánh số xếp sau; dặn so từng giá trị với câu gốc trước khi ghi.
+
+### 39. Bước soát lại suy nghĩ quá lâu (25/12/2026) · Đã sửa
+
+- **Chuyện gì:** người soát dùng hết 12 nghìn token để suy luận mà không trả lời, hỏi lại lần hai mất thêm 73 giây. Tổng cộng hơn 4 phút.
+- **Đã sửa:** quá 110 giây thì bỏ bước soát, giữ kết quả đã có.

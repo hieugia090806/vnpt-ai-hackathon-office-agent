@@ -6,6 +6,8 @@ import io
 import json
 import re
 import zipfile
+from collections import Counter
+from pathlib import Path
 
 
 from ..conversation import image_message
@@ -45,9 +47,18 @@ def accented_code(text: str) -> bool:
     return any(c.isupper() and not c.isascii() and " " not in c and 2 < len(c) < 12 and c != "ĐVT" for c in cells)
 
 
-async def transcribe(box: Container, llm: LLM, on_reply, scans: list[dict], budget: int) -> str:
+def by_weight(pages: list[str], instruction: str) -> list[str]:
+    """The documents that the statement names come first, long numbered series last: the first message has no room for everything."""
+    def series(page: str) -> str:
+        return re.sub(r"\d+", "0", page.partition("#")[0])
+
+    many = Counter(series(p) for p in {p.partition("#")[0] for p in pages})
+    return sorted(pages, key=lambda p: (Path(p.partition("#")[0]).name not in instruction, many[series(p)]))
+
+
+async def transcribe(box: Container, llm: LLM, on_reply, scans: list[dict], budget: int, instruction: str = "") -> str:
     """Reads every scanned page once before the work starts. Asking for them a few at a time took up to twenty model calls."""
-    pages = [s["path"] for s in scans if "same" not in s]
+    pages = by_weight([s["path"] for s in scans if "same" not in s], instruction)
     skipped, pages = pages[MAX_PAGES:], pages[:MAX_PAGES]
     texts, gate = {}, asyncio.Semaphore(4)
 

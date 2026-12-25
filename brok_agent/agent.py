@@ -251,9 +251,10 @@ class Run:
         if not issues and can_correct and self.corrections == 0 and self.clock.elapsed < self.config.review_deadline:
             images = self.last_images if self.state.kind == "screen" else []
             try:
-                issues = await checker.check_meaning(self.llm, self.instruction, self.seen, self.plan, self.state, found.evidence, summary, images,
-                                                     self.state.facts, self.recorder("review"))
-            except openai.APIError as e:        # the work is done; a failed review must not void it
+                async with asyncio.timeout(self.config.review_timeout):
+                    issues = await checker.check_meaning(self.llm, self.instruction, self.seen, self.plan, self.state, found.evidence, summary, images,
+                                                         self.state.facts, self.recorder("review"))
+            except (openai.APIError, OutOfTime, TimeoutError) as e:        # the work is done; a failed review must not void it
                 self.logger.warning("không gọi được bước kiểm tra: %s", type(e).__name__)
             source = "Người kiểm tra độc lập (có thể nhầm)"
         # A missing file is worth one more try even when late.

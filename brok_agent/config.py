@@ -11,6 +11,7 @@ class Config:
     soft_deadline: float = 470      # tell the model to write its results and finish
     review_deadline: float = 430    # no new review or correction round after this
     hard_deadline: float = 545      # stop the loop whatever its state
+    review_timeout: float = 110     # a reviewer that is still thinking after this has mostly lost its way
     return_by: float = 580          # run() returns by then even if a command is still going
     call_timeout: float = 100       # one answer from the gateway
     first_word_timeout: float = 18  # silence before the first attempt at an answer begins; most start within 5 s

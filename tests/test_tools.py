@@ -233,3 +233,8 @@ async def test_scanned_pages_that_failed_are_asked_for_again(box, make_llm, monk
 @pytest.mark.parametrize("text, doubtful", [("| ĐKTT | Hợp đồng |", True), ("DKTT | Hợp đồng", False), ("TỔNG CỘNG | 5 | ✓", False), ("Tên | ĐVT", False)])
 def test_codes_with_accents_are_read_again(text, doubtful):
     assert images.accented_code(text) is doubtful
+
+
+def test_named_documents_come_before_long_series():
+    pages = [f"/app/files/phieu_{n}.pdf#1" for n in range(1, 5)] + ["/app/files/bang.png", "/app/files/quy_che.pdf#1", "/app/files/quy_che.pdf#2"]
+    assert images.by_weight(pages, "Đọc /app/files/quy_che.pdf")[:3] == ["/app/files/quy_che.pdf#1", "/app/files/quy_che.pdf#2", "/app/files/bang.png"]

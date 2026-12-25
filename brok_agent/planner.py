@@ -51,7 +51,7 @@ def expected_outputs(instruction: str) -> list[str]:
 async def look(box: Container, instruction: str, llm: LLM | None = None, on_reply=None) -> Look:
     done = await box.helper("look", {"instruction": instruction}, 120)
     if llm and done.get("scans"):
-        done["text"] += "\n\n" + await transcribe(box, llm, on_reply, done["scans"], 30_000)
+        done["text"] += "\n\n" + await transcribe(box, llm, on_reply, done["scans"], 36_000, instruction)
     return Look(done["text"], done.get("kind", "files"), await box.images(done.get("images", [])))
 
 
