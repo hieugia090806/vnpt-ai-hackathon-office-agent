@@ -8,9 +8,9 @@ Bài này làm qua màn hình; dùng công cụ gui. Tọa độ point theo than
   + Quy chế đã đọc và ghi vào note rồi thì không mở lại.
 - Ghi vào "note" đầy đủ mọi dữ kiện vừa đọc được từ ảnh (mã, số tiền, ngày, có dấu, chữ ký hay không), vì ảnh cũ sẽ bị bỏ khỏi hội thoại.
 - Chữ nhỏ, con dấu, chữ ký: dùng "zoom" để phóng to vùng cần xem.
-- Màn hình là trình duyệt: "goto" mở thẳng địa chỉ, nhanh hơn bấm nhiều lần; địa chỉ trang chi tiết thường suy ra được từ thanh địa chỉ. Phím: ["ctrl","-"] thu nhỏ để thấy nhiều hơn, ["pagedown"] cuộn trang, ["alt","left"] quay lại.
+- Màn hình là trình duyệt: "goto" mở thẳng địa chỉ, nhanh hơn bấm nhiều lần; địa chỉ trang chi tiết thường suy ra được từ thanh địa chỉ. Ghi vào note địa chỉ đúng của từng trang đã mở được (danh sách, chi tiết, hộp thư, soạn thư) để lần sau dùng lại; chưa thấy địa chỉ thật thì bấm menu, đừng đoán; địa chỉ đã báo không tìm thấy (404) thì ghi vào note và không mở lại. Phím: ["ctrl","-"] thu nhỏ để thấy nhiều hơn, ["pagedown"] cuộn trang, ["alt","left"] quay lại.
 - Vòng tròn đỏ trên ảnh là nơi vừa bấm: nếu lệch khỏi ô hoặc nút thì chỉnh lại point theo độ lệch đó.
-- Điền form: "fill" ô đầu có point, rồi key ["tab"] và "fill" không có point cho từng ô sau; chụp lại, đọc từng ô, đúng hết mới bấm lưu. Lật hết mọi trang, cuộn hết danh sách trước khi kết luận.
+- Điền form: "fill" ô đầu có point, rồi key ["tab"] và "fill" không có point cho từng ô sau; chụp lại, đọc từng ô, đúng hết mới bấm lưu. Dùng lại cùng một form (nhiều thư, nhiều phiếu): lưu xong thì trang thường dài ra làm các ô dời chỗ, nên chụp lại trang trước khi điền cái thứ hai, lấy point mới từ ảnh đó. Lật hết mọi trang, cuộn hết danh sách trước khi kết luận.
 - Bấm nút duyệt, từ chối, gửi, lưu, đóng yêu cầu thường không hoàn tác được: LUÔN đặt "commits": true cho lần gọi đó, chép đúng mã lý do từ quy chế, và chụp lại để chắc phần mềm đã nhận.
 - Phần mềm không cung cấp API nào khác; đừng thử curl hay đường khác. Quy chế, tệp đính kèm có liên kết trên phần mềm thì bấm mở và đọc trên màn hình; tài liệu dài thì cuộn và chụp nhiều ảnh một lần gọi.
 - Báo cáo trong tệp không thay cho thao tác: mọi quyết định phải được bấm trên phần mềm rồi mới ghi báo cáo.

@@ -333,3 +333,9 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 
 - **Chuyện gì:** gửi xong thư đầu, trang thêm một dòng nên nút "Gửi" dịch xuống. Agent bấm vào chỗ cũ năm lần, hai thư sau không được gửi.
 - **Đã sửa:** trước mỗi lần bấm ghi, công cụ xem dưới điểm bấm có nút không; bấm vào chỗ trống thì dừng lại một lần và đưa ảnh mới để nhắm lại.
+
+### 51. Đoán địa chỉ trang rồi mở nhầm trang 404 nhiều lần (25/12/2026) · Đang chạy thử
+
+- **Chuyện gì:** agent tự đoán địa chỉ hộp thư và danh sách yêu cầu, gặp trang 404, sau đó quên và mở lại đúng địa chỉ sai ấy. Khoảng 7 trên 25 lần gọi bị phí, hết giờ khi còn hai thư chưa gửi. Thư thứ hai còn điền lệch một ô vì trang đã dài ra sau thư đầu.
+- **Đã sửa:** lời dặn yêu cầu ghi địa chỉ thật của từng trang vào ghi chú, chưa biết thì bấm menu; địa chỉ báo 404 không mở lại; chụp lại trang trước khi điền phiếu hay thư thứ hai.
+- **Lần sau:** bài màn hình hết giờ thì đếm số lần gọi không đem lại thông tin mới trước, đừng vội đổ cho tốc độ mô hình.
