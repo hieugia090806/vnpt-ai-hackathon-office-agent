@@ -386,3 +386,8 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 
 - **Chuyện gì:** V Pro đang nghĩ thì hết 100 giây, agent hỏi lại cùng mức suy luận và lại hết 100 giây. Mất 213 giây trước khi bắt đầu làm bài.
 - **Đã sửa:** hết giờ khi đang nghĩ thì lần sau hạ mức suy luận xuống thấp. Trường hợp cổng im lặng từ đầu vẫn hỏi lại như cũ.
+
+### 61. Thư khách chỉ nhờ báo giá: có trả lời hay không (25/12/2026) · Chưa sửa
+
+- **Chuyện gì:** đề bảo trả lời khách "đặt hàng hoặc yêu cầu báo tổng tiền". Khách nhờ báo giá kèm số lượng thì hai lần chạy hiểu khác nhau: một lần không trả lời, một lần gửi báo giá. Đơn hàng thì hai lần giống hệt nhau.
+- **Còn lại:** câu chữ của đề cho phép cả hai cách hiểu, chưa có căn cứ để chọn nên chưa sửa.
