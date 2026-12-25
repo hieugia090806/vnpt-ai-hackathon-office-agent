@@ -1274,7 +1274,44 @@ def cmd_check(a):
             problems.append(f"{name} không mở được đúng định dạng: {type(e).__name__}: {e}")
     if OUTPUT.exists():
         notes.append("Toàn bộ /app/output: " + ", ".join(tree_all(OUTPUT)[:60]))
-    return {"ok": not problems, "problems": problems, "text": "\n".join(notes)}
+    return {"ok": not problems, "problems": problems, "text": "\n".join(notes), "odd": odd_things(a)}
+
+
+def odd_things(a):
+    """What the statement does not show: codes of another kind than in its sample, files that it does not name. Worth a question, not an error."""
+    odd, samples = [], a.get("samples") or {}
+
+    def codes(value):
+        """Strings, items of a list, keys of a table."""
+        if isinstance(value, str):
+            return [value]
+        return [v for v in value if isinstance(v, str)] if isinstance(value, (list, dict)) else []
+
+    def walk(value, name):
+        if isinstance(value, dict):
+            for key, inner in value.items():
+                if key in samples:
+                    other = [c for c in codes(inner) if re.fullmatch(r"[A-Z]{2,}-[\w-]*\d[\w-]*", c) and not c.startswith(samples[key])]
+                    if other:
+                        odd.append(f"{name}: mẫu trong đề ghi mã \"{samples[key]}...\" cho \"{key}\", nhưng kết quả có {', '.join(other[:5])}. "
+                                   f"Đề không nói phải ghi loại mã này thì bỏ khỏi báo cáo (việc đã làm vẫn giữ).")
+                walk(inner, name)
+        elif isinstance(value, list):
+            for inner in value:
+                walk(inner, name)
+
+    outputs = [Path(n) for n in a.get("outputs", [])]
+    for path in outputs:
+        if samples and path.suffix.lower() == ".json" and path.is_file():
+            try:
+                walk(json.loads(path.read_text("utf-8")), str(path))
+            except ValueError:
+                pass
+    if outputs and OUTPUT.exists():
+        extra = [str(p) for p in OUTPUT.rglob("*") if p.is_file() and not any(p == o or o in p.parents for o in outputs)]
+        if extra:
+            odd.append(f"Tệp đề không nêu trong thư mục kết quả: {', '.join(extra[:8])}. Không được yêu cầu thì xóa.")
+    return list(dict.fromkeys(odd))
 
 
 def tree_all(root):

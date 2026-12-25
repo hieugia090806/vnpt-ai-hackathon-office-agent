@@ -16,13 +16,23 @@ from .tools.base import Container, State
 class CheckResult:
     problems: list[str] = field(default_factory=list)
     evidence: str = ""
+    odd: list[str] = field(default_factory=list)        # allowed, but not what the statement shows
 
 
-async def check_files(box: Container, outputs: list[str]) -> CheckResult:
-    done = await box.helper("check", {"outputs": outputs}, 100)
+def sample_codes(instruction: str) -> dict[str, str]:
+    """The kind of code that the sample JSON of the statement puts under each key: {"da_duyet": "PC-"}."""
+    found: dict[str, set] = {}
+    for sample in re.findall(r"```(?:json)?\n(.*?)```", instruction, re.S):
+        for key, prefix in re.findall(r'"(\w+)"\s*:\s*[\[{]?\s*"([A-Z]{2,}-)\.{2,}"', sample):
+            found.setdefault(key, set()).add(prefix)
+    return {key: prefixes.pop() for key, prefixes in found.items() if len(prefixes) == 1}
+
+
+async def check_files(box: Container, outputs: list[str], instruction: str = "") -> CheckResult:
+    done = await box.helper("check", {"outputs": outputs, "samples": sample_codes(instruction)}, 100)
     if "problems" not in done:      # the check itself failed: unknown is not the same as wrong
         return CheckResult([], f"(không kiểm được bằng mã: {done['text'][:300]})")
-    return CheckResult(done["problems"], done["text"])
+    return CheckResult(done["problems"], done["text"], done.get("odd") or [])
 
 
 async def check_meaning(llm: LLM, instruction: str, seen: Look, plan: Plan, state: State, evidence: str, summary: str,

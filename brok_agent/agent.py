@@ -233,7 +233,7 @@ class Run:
 
     async def finished(self, summary: str) -> bool:
         """Step 4. Files are checked by code every time; the reviewer is asked while there is time to act on its answer."""
-        found = await checker.check_files(self.box, self.outputs)
+        found = await checker.check_files(self.box, self.outputs, self.instruction)
         issues, source = found.problems, "Kiểm tra bằng mã"
         if self.state.kind == "screen" and not self.state.ledger and not self.asked_to_act and self.clock.left() > 30:
             self.asked_to_act = True
@@ -257,6 +257,8 @@ class Run:
             except (openai.APIError, OutOfTime, TimeoutError) as e:        # the work is done; a failed review must not void it
                 self.logger.warning("không gọi được bước kiểm tra: %s", type(e).__name__)
             source = "Người kiểm tra độc lập (có thể nhầm)"
+        if can_correct and self.corrections == 0:
+            issues = issues + found.odd
         # A missing file is worth one more try even when late.
         if issues and (can_correct or (found.problems and self.clock.left() > 60 and self.corrections <= self.config.max_corrections)):
             self.corrections += 1

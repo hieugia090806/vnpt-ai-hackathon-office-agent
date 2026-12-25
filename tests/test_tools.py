@@ -4,6 +4,7 @@ import zipfile
 
 import pytest
 
+from brok_agent import checker
 from brok_agent.config import Config
 from brok_agent.container import brok
 from brok_agent.conversation import Conversation, image_message, size
@@ -260,3 +261,18 @@ async def test_looking_page_by_page_is_pointed_out_and_an_inner_commits_counts()
     assert "gộp" not in (await screen.gui(Screen(), state, look * 2)).text and state.single_looks == 0
     await screen.gui(Screen(), state, [{"type": "click", "point": [5, 5]}, {"type": "screenshot", "commits": True}])
     assert len(state.ledger) == 1 and "commits" not in str(Screen.calls[-1])
+
+
+def test_codes_of_another_kind_and_extra_files_are_questioned(tmp_path, monkeypatch):
+    sample = '```json\n{"da_ap_dung": ["YC-...", ...], "tu_choi": [{"ma_phieu": "YC-...", "ma_ly_do": "A" | "B"}]}\n```'
+    samples = checker.sample_codes(sample)
+    assert samples == {"da_ap_dung": "YC-", "ma_phieu": "YC-"}
+    assert checker.sample_codes('```json\n{"tu_choi": {"DH-.....": "MA_LY_DO"}, "de_xuat": "NCC-..."}\n```') == {"tu_choi": "DH-", "de_xuat": "NCC-"}
+    monkeypatch.setattr(brok, "OUTPUT", tmp_path)
+    answer = tmp_path / "answer.json"
+    answer.write_text(json.dumps({"da_ap_dung": ["YC-1", "DV-101-15"], "tu_choi": [{"ma_phieu": "YC-2", "ma_ly_do": "A"}]}))
+    ask = {"outputs": [str(answer)], "samples": samples}
+    assert len(brok.odd_things(ask)) == 1 and "DV-101-15" in brok.odd_things(ask)[0]
+    (tmp_path / "giai_trinh.txt").write_text("x")
+    assert "giai_trinh.txt" in brok.odd_things(ask)[1]
+    assert not brok.odd_things({"outputs": [], "samples": {}})

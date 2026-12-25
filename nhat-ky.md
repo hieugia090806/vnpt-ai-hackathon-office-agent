@@ -288,3 +288,8 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 
 - **Chuyện gì:** sau khi ghi xong, agent tự viết regex đọc HTML, sai ba lần, tốn 4 bước.
 - **Đã sửa:** dặn dùng `brok.page(url)`, cùng dạng văn bản với dữ liệu đã đọc sẵn.
+
+### 42. Báo cáo ghi thêm loại mã và tệp không ai yêu cầu (25/12/2026) · Đã sửa
+
+- **Chuyện gì:** mẫu JSON của đề chỉ ghi mã "YC-...", agent ghi thêm mã của phiếu phụ, và để thêm một bảng giải trình trong `/app/output`.
+- **Đã sửa:** trước khi kết thúc, mã nguồn so loại mã trong báo cáo với mẫu của đề và liệt kê tệp thừa, rồi hỏi lại agent một lần.
