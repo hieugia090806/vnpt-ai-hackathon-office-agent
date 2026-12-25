@@ -293,3 +293,8 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 
 - **Chuyện gì:** mẫu JSON của đề chỉ ghi mã "YC-...", agent ghi thêm mã của phiếu phụ, và để thêm một bảng giải trình trong `/app/output`.
 - **Đã sửa:** trước khi kết thúc, mã nguồn so loại mã trong báo cáo với mẫu của đề và liệt kê tệp thừa, rồi hỏi lại agent một lần.
+
+### 43. Mỗi bước bài màn hình gửi lại hai ảnh cũ (25/12/2026) · Đang chạy thử
+
+- **Chuyện gì:** trong 541 giây của một bài thì khoảng 150 giây là chờ cổng VNPT mở lại (quá giới hạn token mỗi phút). Mỗi ảnh màn hình khoảng 4.000 token và bị gửi lại ở bước sau.
+- **Đã sửa:** chỉ giữ ảnh của lần chụp mới nhất; dữ kiện đã đọc nằm trong ghi chú.
