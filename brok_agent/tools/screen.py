@@ -41,7 +41,8 @@ def with_xy(action: dict) -> dict:
 
 
 AIM = ("Mỗi ảnh là một mảnh màn hình phần mềm; điểm sắp bấm là TÂM vòng tròn đỏ. Với từng ảnh cho biết tâm vòng đỏ nằm trên phần tử nào. "
-       "Chỉ trả JSON: {\"anh\": [{\"chu\": \"chữ trên phần tử\", \"loai\": \"nut|o_nhap|hop_chon|dong|lien_ket|trong\"}, ...]}, đúng thứ tự ảnh.")
+       "Chỉ trả JSON: {\"anh\": [{\"chu\": \"chữ trên phần tử\", \"loai\": \"nut|menu|o_nhap|hop_chon|dong|lien_ket|trong\"}, ...]}, đúng thứ tự ảnh. "
+       "menu là mục điều hướng ở cột bên hoặc hàng đầu trang (thường là tên một trang, như 'Duyệt công nợ').")
 COMMITTING = re.compile(r"^\W*(duyệt|phê duyệt|chấp thuận|từ chối|gửi|lưu|ghi nhận|xác nhận|đồng ý|hoàn tất|đóng yêu cầu|cập nhật|xóa|hủy đơn|hủy phiếu|"
                         r"approve|reject|submit|save|send|confirm|ok)\b", re.I)
 
@@ -65,10 +66,11 @@ async def under_the_points(box: Container, state: State, llm: LLM, on_reply, act
     except (openai.APIError, OutOfTime, ContextTooLong, KeyError, RuntimeError):
         return False, ""
     for i, what in zip(new, found):
-        if isinstance(what, dict) and what.get("loai") == "nut" and COMMITTING.search(str(what.get("chu"))):
+        if isinstance(what, dict) and what.get("loai") == "nut" and COMMITTING.search(str(what.get("chu"))) and aim["digests"][i] not in state.warned_points:
+            state.warned_points.add(aim["digests"][i])      # asked once: the same call again is meant
             return True, (f"CHƯA CHẠY thao tác nào. Điểm {[round(v) for v in points[i]]} đang nằm trên nút '{what['chu']}', bấm vào là ghi nhận ngay và thường không sửa được, "
                     "mà lần gọi này không đặt commits. Nếu định bấm ô hoặc hộp chọn khác thì xem lại ảnh dưới đây và nhắm lại; "
-                    "nếu đúng là muốn bấm nút này thì gọi lại với commits: true.")
+                    "nếu đúng là muốn bấm nút này thì gọi lại với commits: true; nếu đây chỉ là menu hay liên kết để mở trang thì gọi lại y như cũ.")
         if isinstance(what, dict):
             state.seen_points[aim["digests"][i]] = str(what.get("chu") or "chỗ trống")[:60]
     named = [f"{[round(v) for v in point]} = {state.seen_points[d]!r}" for point, d in zip(points, aim.get("digests", [])) if d in state.seen_points]
