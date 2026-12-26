@@ -46,6 +46,7 @@ class Box:
 
     async def upload_file(self, source, target):
         docker("cp", source, f"{self.cid}:{target}")
+        docker("exec", self.cid, "chown", "-h", "1000:1000", target)
 
     async def download_file(self, source, target):
         # Read as the task user and only copy bytes, never host symlinks.
@@ -122,7 +123,7 @@ def sandbox(folder):
             "/opt/desk",
         )
         docker("cp", HELPER_SOURCE, cid + ":" + HELPER)
-        docker("exec", cid, "chmod", "-R", "a-w", "/app/files")
+        docker("exec", cid, "chmod", "-R", "a+rX,a-w", "/app/files")
         docker("exec", cid, "chown", "-R", "1000:1000", "/app/output", "/tmp/brok")
         docker("exec", cid, "chmod", "700", "/opt/desk")
         if mode != "files":
