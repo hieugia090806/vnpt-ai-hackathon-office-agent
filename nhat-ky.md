@@ -449,3 +449,13 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 - **Chuyện gì:** khi khôi phục, agent áp dụng mọi chuỗi hợp lệ theo thứ tự ngày, nên tệp chỉ có ở chuỗi cũ còn sót lại trong kết quả.
 - **Nguyên nhân:** lời dặn đã có nhưng bước lập kế hoạch không được đọc nó.
 - **Đã sửa:** bước lập kế hoạch đọc cả lời dặn riêng của loại bài; câu dặn viết rõ là chỉ giải nén một chuỗi.
+
+### 73. Cắt phóng một chữ viết tay hơn 40 lần (26/12/2026) · Đã sửa
+
+- **Chuyện gì:** một chữ trong phiếu thu không rõ, agent cắt và phóng to hết chỗ này đến chỗ khác, mất hơn 300 giây.
+- **Đã sửa:** 6 bước liền chỉ soi ảnh thì bị nhắc xem lại ảnh nguyên và chốt cách đọc hợp lý nhất, 14 bước thì không cho soi tiếp. Ảnh nhỏ được phóng to sẵn trước khi đọc.
+
+### 74. Không tin bản chép của `read_page` nên đọc lại (26/12/2026) · Đã sửa
+
+- **Chuyện gì:** `read_page` đã chép đủ quy chế, V Pro nhìn ảnh nhỏ lại tưởng còn thiếu nên phóng to, cuộn lại, và đọc nhầm một con số.
+- **Đã sửa:** kết quả ghi rõ là đã đọc trọn trang và bản chép đáng tin hơn ảnh nhỏ.

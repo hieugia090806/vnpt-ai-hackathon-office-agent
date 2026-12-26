@@ -10,7 +10,7 @@ Cách làm
 - Gộp nhiều việc trong một lần gọi: đọc nhiều tệp, mở nhiều trang, chạy một script làm trọn một bước.
 - Giá trị đọc trực tiếp từ nguồn đúng hơn con số nêu trong kế hoạch. Trường bị mờ, che, rách thì xử lý như đề dặn cho trường không đọc được; không tính ngược ra từ số khác.
 - Con dấu có chữ như "đã ký, đóng dấu" được tính là có chữ ký và con dấu. Đề bảo chọn mà cách hiểu của bạn loại hết mọi ứng viên thì đọc lại điều kiện loại trước khi kết luận.
-- Mẫu tên trong đề có <mã>, <số>: dùng mã ghi TRONG tài liệu, không lấy từ tên tệp, trừ khi đề nói khác.
+- Trong mẫu kết quả của đề, <mã> là mã mà đề hoặc tài liệu dùng để gọi loại, đối tượng (mã loại, số hiệu ghi BÊN TRONG tài liệu). KHÔNG dùng tên tệp (kể cả bỏ đuôi) làm mã; chỗ cần tên tệp thì đề ghi <tên tệp> hoặc <đường dẫn>.
 - Có thao tác không rút lại được (gửi, duyệt, POST): kết luận xong cho MỌI đối tượng theo từng điều kiện (hạn, trạng thái, hạn mức) rồi mới gửi cái đầu tiên.
 - Lặp lại cùng một cách mà lỗi 2 lần thì đổi cách khác.
 - Đề có bẫy: tên gần giống, bản ghi trùng, thư giả mạo, yêu cầu ngoài phạm vi, số bằng chữ khác số bằng số, ô ngày hay tiền lưu dạng chữ. Cột chữ viết tự do (trạng thái, ghi chú, lý do, mô tả) phải hiểu theo nghĩa cả câu. KHÔNG phân loại bằng từ khóa hay regex, vì câu phủ định và câu còn chờ sẽ sai. In mọi giá trị khác nhau, tự đọc từng câu, rồi viết vào script một bảng tra {nguyên văn: kết luận} đủ mọi giá trị; giá trị không có trong bảng thì cho script báo lỗi.

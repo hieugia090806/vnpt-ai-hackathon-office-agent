@@ -65,6 +65,8 @@ Chạy lại 11 bài, phần lớn từng sai hoặc hết giờ ở batch `b000
 | `d6.hoan-tien.s0105` | gửi khoản đã quá hạn | chỉ gửi khoản còn hạn | 190 s |
 | `d3.khoi-phuc-sao-luu.s0100` | trộn chuỗi sao lưu cũ | chỉ dùng chuỗi mới nhất (lần đầu còn sai, sửa thêm rồi đúng) | 257 s |
 
+Sáu bài khác loại chạy thêm để tìm lỗi mới: `d2.duyet-thanh-toan-ncc.s0100`, `d4.tim-hoa-don.s0100`, `d6.ap-dung-ma-giam-gia.s0103` giống hoặc tốt hơn batch trước; `d5.ho-so-du-thau.s0104` và `d4.hoa-don-viet-tay.s0102` lần đầu lộ lỗi, sửa rồi chạy lại thì đúng (216 s và 76 s); `d6.duyet-nghi-phep.s0100` xong trong khoảng 310 s, trước là 503 s.
+
 | Bài mẫu có bộ chấm | Điểm | Thời gian | Bản 1.1 |
 | --- | --- | --- | --- |
 | `d1.tra-cuu-doanh-so` | 1.0 | 236 s | 276–509 s |
@@ -122,7 +124,7 @@ Lần đầu bài `d1.tra-cuu-doanh-so` chỉ được 0.375, vì agent bỏ só
 Chưa thử, hoặc chưa đủ để kết luận:
 
 - Hai bài mẫu `d4` và `d5` đạt 1.0 với bản 1.0 trên Codespace của đội, chưa chạy lại với bản 1.1 và 1.2.
-- Đủ 100 bài với bản 1.2. Các lỗi đã sửa nằm ở mục 21 đến 72 trong `nhat-ky.md`.
+- Đủ 100 bài với bản 1.2. Các lỗi đã sửa nằm ở mục 21 đến 74 trong `nhat-ky.md`.
 - Các bài màn hình khi container không có mạng. `openpyxl` đi kèm agent nên bài Excel không cần tải gì; thư viện phụ (pandas, python-docx, pdfplumber) chỉ được cài khi có mạng.
 - Mô hình Pro đôi lúc treo. Sau 10 giây im lặng agent hỏi thêm một lượt giống hệt và dùng câu trả lời đến trước; cả hai cùng im lặng thì chuyển sang Swift.
 

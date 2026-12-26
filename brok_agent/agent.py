@@ -30,6 +30,9 @@ RETHINK = ("Đã làm nhiều bước mà chưa xong. Đọc lại đề, xem c�
 LOOP = ("\n[ĐANG LẶP: bạn vừa gọi y hệt thao tác này nhiều lần mà việc không tiến thêm. KHÔNG gọi lại y như vậy nữa. Tả ngắn gọn điều đang thấy trên ảnh, "
         "xem nó đã đúng từ trước chưa. Nếu đã đúng hoặc chỉ lệch rất nhỏ thì làm bước tiếp theo của đề; nếu chưa thì dùng cách khác hẳn "
         "(nút khác, phím tắt, đường dẫn khác, xóa hết ô rồi fill lại một lần trọn vẹn).]")
+STARING = ("\n[{n} bước liền chỉ để soi ảnh. Còn nhiều chỗ cần đọc thì hỏi gộp trong MỘT lần read_images. Chữ viết tay nhìn trên ảnh NGUYÊN (view_image không crop) thường rõ hơn mảnh cắt. Chỗ nào đã phóng to hai lần mà không rõ hơn thì thôi soi: "
+           "chọn cách đọc khớp nhất với phần còn lại của tài liệu (số bằng chữ, tổng, tên thường gặp), hoặc ghi là không đọc được nếu đề dặn vậy, rồi ghi kết quả ngay.]")
+ENOUGH = ("KHÔNG chạy: đã soi ảnh quá nhiều lần liền. Ghi ngay tệp kết quả hoặc làm bước tiếp theo bằng những gì đã đọc được; chỗ còn nghi thì chọn cách đọc hợp lý nhất.")
 CUT_OFF = ("Câu trả lời vừa rồi quá dài nên bị cắt và không được thực hiện. Đừng liệt kê hay suy đoán dài dòng. "
            "Gọi ngay một công cụ; nếu là script thì viết ngắn, chia thành nhiều bước.")
 
@@ -187,9 +190,10 @@ class Run:
             elif call.name == "finish" and n > 0 and not all_ok:
                 result = ToolResult("Chưa kết thúc: một công cụ gọi cùng lượt bị lỗi. Hãy xử lý rồi gọi finish lại.", ok=False)
             else:
-                result = await run_tool(call, self.box, self.state, self.llm, self.recorder("read_images"))
+                result = await self.use(call)
             if call.name == "gui" and self.going_round(call):
                 result.text += LOOP
+            result.text += self.staring(call) if n == 0 else ""
             all_ok = result.ok and (n == 0 or all_ok)
             if result.done:
                 summary = result.text
@@ -243,6 +247,22 @@ class Run:
                                                          "làm trước khi ghi báo cáo. ")
             self.talk.add({"role": "user", "content": f"SẮP HẾT GIỜ (còn khoảng {int(max(0, self.clock.left()))} giây). Không tìm hiểu thêm. {act}Ghi ngay kết quả tốt nhất "
                            f"đang có vào {', '.join(self.outputs) or 'phần mềm'} rồi gọi finish."})
+
+    async def use(self, call) -> ToolResult:
+        if self.state.stares >= 14 and call.name in ("view_image", "read_images"):
+            self.state.stares = 9       # one other step, and pictures are open again for a while
+            return ToolResult(ENOUGH, ok=False)
+        return await run_tool(call, self.box, self.state, self.llm, self.recorder("read_images"))
+
+    def staring(self, call) -> str:
+        """Steps in a row that only enlarge pictures. One receipt was cut up 45 times for a word that stayed unclear, although the
+        whole picture showed it well. First advice and a careful look, then no more pictures until something else has been done."""
+        looks = call.name in ("view_image", "read_images") or call.name == "run_command" and "convert " in str(call.arguments.get("command"))
+        self.state.stares = self.state.stares + 1 if looks else 0
+        if self.state.stares < 6 or self.state.stares % 3:
+            return ""
+        self.state.decide_next = True
+        return STARING.format(n=self.state.stares)
 
     def going_round(self, call) -> bool:
         """A screen call can be repeated for a good reason, mostly to scroll on; four in a row, or the same two by turns, are a loop.

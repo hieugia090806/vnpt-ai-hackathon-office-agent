@@ -148,7 +148,7 @@ READ = ("Các ảnh là những đoạn màn hình liên tiếp khi cuộn một
         "Dòng bị cắt nửa ở mép ảnh thì bỏ, nó có đủ ở ảnh kề. Chỗ không đọc được ghi [mờ]. Không thêm lời dẫn, không tóm tắt.")
 
 
-async def written_out(box: Container, llm: LLM, on_reply, paths: list[str]) -> str:
+async def written_out(box: Container, llm: LLM, on_reply, paths: list[str], cut: bool = False) -> str:
     """The text of whole pages. Looked at a few screens per call, a long list took ten calls and was scrolled through again and
     again, because old pictures leave the conversation while text stays."""
     images = await box.images(paths)
@@ -161,8 +161,9 @@ async def written_out(box: Container, llm: LLM, on_reply, paths: list[str]) -> s
             return f"[ảnh {at + 1} đến {min(at + 6, len(images))}: chưa đọc được ({type(e).__name__}), tự cuộn và chụp để xem]"
 
     parts = await asyncio.gather(*(one(at) for at in range(0, len(images), 6)))
-    return ("\n\n### Chữ đọc được bằng read_page (hai ảnh kề nhau chồng lên nhau một đoạn, nên dòng cuối ảnh trước có thể lặp lại ở đầu ảnh sau; "
-            "số quyết định kết quả, con dấu, chữ ký thì nhìn lại trên ảnh)\n" + "\n".join(parts))
+    whole = "" if cut else "Đã đọc TRỌN từ đầu đến cuối, bên dưới không còn gì; không cuộn hay phóng to để đọc lại. "
+    return (f"\n\n### Chữ đọc được bằng read_page ({whole}Chữ này chép từ ảnh nét nên đáng tin hơn nhìn lại ảnh màn hình nhỏ. Hai ảnh kề nhau chồng lên nhau một đoạn, "
+            "nên dòng cuối ảnh trước có thể lặp lại ở đầu ảnh sau. Con dấu, chữ ký thì xem bằng ảnh)\n" + "\n".join(parts))
 
 
 FIRST_REVIEW = (load("gate") + "\nFORM VỪA ĐIỀN VẪN CÒN TRÊN MÀN HÌNH nhưng chưa lưu, rời trang là mất. Nếu riêng đối tượng này đã chắc thì gọi lại y nguyên "
@@ -198,5 +199,5 @@ async def gui(box: Container, state: State, actions=None, note: str = "", zoom=N
     tip += stuck_note(state, steps)
     tip += pace_note(state, steps) if done["ok"] and not commits else ""
     if done.get("pages") and llm:
-        tip += await written_out(box, llm, on_reply, done["pages"])
+        tip += await written_out(box, llm, on_reply, done["pages"], "CHƯA đọc" in done["text"])
     return ToolResult(done["text"] + under + tip, done["ok"], await box.images(done.get("images", [])))

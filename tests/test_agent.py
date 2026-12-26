@@ -218,3 +218,12 @@ async def test_a_review_that_quotes_the_plan_or_never_ends_is_no_objection(make_
     plan = Plan(requirements=["tổng cuối cùng phải bằng chín"])
     for _ in range(2):
         assert await checker.check_meaning(run.llm, STATEMENT, Look(""), plan, run.state, "{}", "xong", [], [], None) == []
+
+
+async def test_step_after_step_of_enlarging_pictures_is_named(make_run):
+    run, _ = await make_run()
+    look = SimpleNamespace(name="view_image", arguments={"paths": ["a.png"]})
+    assert [n for n in range(1, 13) if run.staring(look)] == [6, 9, 12]
+    run.staring(look), run.staring(look)
+    assert "KHÔNG chạy" in (await run.use(look)).text
+    assert not run.staring(SimpleNamespace(name="write_output", arguments={})) and not run.state.stares

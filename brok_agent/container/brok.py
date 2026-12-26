@@ -842,6 +842,8 @@ def cmd_image(a):
                 args += ["-crop", f"{w}x{h}+{int(x1 / 1000 * width)}+{int(y1 / 1000 * height)}", "+repage"]
                 if max(w, h) < side:
                     args += ["-resize", f"{min(300, int(side / max(w, h) * 100))}%"]
+            elif max(width, height) < 1200:     # small handwriting is read more surely when the picture is larger
+                args += ["-resize", "160%"]
             args += ["-resize", f"{side}x{side}>", "-background", "white", "-flatten", "-quality", "90"]
             target = unique("img", "xem.jpg")
             sh([*args, str(target)])
