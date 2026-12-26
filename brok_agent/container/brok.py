@@ -26,6 +26,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+import tempfile
+from decimal import Decimal
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -63,10 +65,109 @@ def unique(folder, name):
     """A new file name; the process number keeps helpers that run at the same time apart."""
     folder = HOME / folder
     folder.mkdir(parents=True, exist_ok=True)
-    return folder / f"{int(time.time() * 1000) % 10**9:09d}_{os.getpid()}_{re.sub(r'[^A-Za-z0-9._-]+', '_', name)[-60:]}"
+    return folder / f"{time.time_ns()}_{os.getpid()}_{re.sub(r'[^A-Za-z0-9._-]+', '_', name)[-60:]}"
 
 
 # ---------------------------------------------------------------- documents
+
+def amount(value, locale=None):
+    """Parse a monetary field only with compatible grouping and explicit ambiguity handling."""
+    if isinstance(value, bool):
+        raise ValueError("boolean")
+    if isinstance(value, (int, float, Decimal)):
+        number = Decimal(str(value))
+        if not number.is_finite():
+            raise ValueError("non-finite")
+        return number
+    raw = str(value).strip().replace("\u00a0", " ")
+    raw = re.sub(r"(?i)^([$₫]|VND|USD)\s*|\s*(₫|đ|VND|USD)$", "", raw).strip()
+    if raw.startswith("(") and raw.endswith(")"):
+        raw = "-" + raw[1:-1]
+    values = []
+    for language, group, decimal in (("vi", ".", ","), ("en", ",", ".")):
+        if locale and language != locale:
+            continue
+        g, d = re.escape(group), re.escape(decimal)
+        if re.fullmatch(rf"[+-]?(?:\d+|\d{{1,3}}(?:{g}\d{{3}})+|\d{{1,3}}(?: \d{{3}})+)(?:{d}\d+)?", raw):
+            values.append(Decimal(raw.replace(" ", "").replace(group,"").replace(decimal,".")))
+    if not values or len(set(values)) > 1 or (not locale and re.fullmatch(r"[+-]?\d{1,3}[,.]\d{3}", raw)):
+        raise ValueError(f"Ambiguous or invalid amount: {value!r}. Check language and column.")
+    return values[0]
+
+
+def column_amounts(values, locale=None):
+    """Use neighboring entries only if the entire column supports one interpretation."""
+    values = list(values)
+    if locale:
+        return [amount(v, locale) for v in values]
+    choices = []
+    for lang in ("vi", "en"):
+        try:
+            choices.append([amount(v, lang) for v in values])
+        except ValueError:
+            pass
+    if not choices or choices[0] != choices[-1]:
+        raise ValueError("Mixed or ambiguous monetary column")
+    return choices[0]
+
+
+def office_date(value, order=None):
+    from datetime import date, datetime
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        pass
+    choices = set()
+    for style, fmt in (("dmy", "%d/%m/%Y"), ("mdy", "%m/%d/%Y")):
+        if not order or order == style:
+            try:
+                choices.add(datetime.strptime(value, fmt).date())
+            except ValueError:
+                pass
+    if len(choices) != 1:
+        raise ValueError("Ambiguous date, set dmy or mdy from evidence")
+    return choices.pop()
+
+
+def index_rows(records, columns):
+    """NFC composite keys, no silent overwrite of duplicates, original rows unchanged."""
+    result = {}
+    for row in records:
+        key = tuple(unicodedata.normalize("NFC", str(row[c])).strip() if row[c] is not None else "" for c in columns)
+        if not all(key) or key in result:
+            raise ValueError(f"Missing or duplicate key {key}")
+        result[key] = row
+    return result
+
+
+def validate_sheet(path, title, headers, count, unique=(), totals=None, formulas=()):
+    import openpyxl
+    book = openpyxl.load_workbook(path, read_only=True)
+    try:
+        sheet = book[title]
+        rows = sheet.values
+        if tuple(next(rows, ())) != tuple(headers) or len(set(headers)) != len(headers):
+            raise ValueError("Unexpected headers")
+        data = [dict(zip(headers, row)) for row in rows if any(v is not None for v in row)]
+        if len(data) != count:
+            raise ValueError("Unexpected record count")
+        if unique:
+            index_rows(data, unique)
+        for col, expected in (totals or {}).items():
+            if (any(type(r[col]) not in (int, float) for r in data)
+                    or sum(amount(r[col]) for r in data) != amount(expected)):
+                raise ValueError(f"Expected numeric total {col}={expected}")
+        for cell in formulas:
+            if sheet[cell].data_type != "f":
+                raise ValueError(f"Formula missing in {cell}")
+        return len(data)
+    finally:
+        book.close()
+
 
 def decode(data):
     """Text and the encoding used; legacy Vietnamese encodings cannot be guessed safely, so they are only flagged."""
@@ -460,6 +561,13 @@ def absolute(url):
                                                   query=urllib.parse.quote(parts.query, safe="=&%/:@+,;~()!$'*?")))
 
 
+class LocalRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if url_origin(newurl) != url_origin(req.full_url):
+            raise ValueError("Chặn chuyển hướng ra ngoài ứng dụng")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def fetch(url, method="GET", data=None, as_json=None, timeout=25):
     """(status, final url, content type, body). HTTP errors are answers, not exceptions."""
     body, headers = None, {}
@@ -472,9 +580,14 @@ def fetch(url, method="GET", data=None, as_json=None, timeout=25):
         headers["Content-Type"] = "application/x-www-form-urlencoded"
     elif data:
         url += ("&" if "?" in url else "?") + urllib.parse.urlencode(data, doseq=True)
-    request = urllib.request.Request(absolute(url), data=body, headers=headers, method=method)
+    target = absolute(url)
+    permitted = (HOME / "origins.txt")
+    if (not permitted.exists() or url_origin(target) not in permitted.read_text().splitlines()
+            or urllib.parse.urlsplit(target).username is not None or GUI_TOKEN.exists()):
+        raise ValueError("Chỉ được dùng trang phần mềm trong đề.")
+    request = urllib.request.Request(target, data=body, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as r:
+        with urllib.request.build_opener(LocalRedirect()).open(request, timeout=timeout) as r:
             return r.status, r.url, r.headers.get("Content-Type", ""), r.read()
     except urllib.error.HTTPError as e:
         return e.code, e.url, e.headers.get("Content-Type", ""), e.read()
@@ -509,7 +622,12 @@ def rows(url, fresh=False):
         lines = [[re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", cell) for cell in line] for line in table if line]
         if len(lines) > 1:
             titles = [title or f"cột {n}" for n, title in enumerate(lines[0], 1)]
-            out += [dict(zip(titles, line)) for line in lines[1:]]
+            if len(set(titles)) != len(titles):
+                raise ValueError("Trùng tên cột, dùng brok.tables để giữ vị trí")
+            for line in lines[1:]:
+                if len(line) > len(titles):
+                    raise ValueError("Dòng có nhiều ô hơn tiêu đề, xem brok.tables")
+                out.append(dict(zip(titles, line + [""]*(len(titles)-len(line)))))
     return out
 
 
@@ -543,6 +661,8 @@ class Overview:
         from concurrent.futures import ThreadPoolExecutor
 
         def one(url):
+            if url_origin(urllib.parse.urljoin(self.origin, url)) != self.origin:
+                return None
             if time.monotonic() > self.end or self.left <= 0:
                 return None
             self.left -= 1
@@ -620,13 +740,17 @@ class Overview:
             if not (isinstance(page, dict) and isinstance(page.get("items"), list)):
                 continue
             items, following = page["items"], page.get("nextOffset")
-            while following and time.monotonic() < self.end:
+            visited = set()
+            while following and time.monotonic() < self.end and str(following) not in visited:
+                visited.add(str(following))
                 more = self.many([f"{path}?offset={following}"])[0]
                 if not more:
                     break
                 page = json.loads(more[3])
                 items += page.get("items") or []
                 following = page.get("nextOffset")
+            if following:
+                self.missed[path + "?offset=" + str(following)] = 1
             self.data[path] = items
         for path, items in list(self.data.items()):
             keys = [i.get("id") or i.get("code") for i in items if isinstance(i, dict)] if isinstance(items, list) else []
@@ -656,7 +780,7 @@ class Overview:
         (SITE / "api.json").write_text(json.dumps(self.data, ensure_ascii=False, indent=0), "utf-8")
         out = [f"### Toàn cảnh phần mềm {self.origin} (đã tải sẵn bằng GET{'; CHƯA HẾT, còn trang chưa tải' if time.monotonic() > self.end or self.left <= 0 else ''})"]
         if self.data:
-            out.append(f"Dữ liệu JSON đầy đủ, kể cả chi tiết từng bản ghi: {SITE}/api.json = {{đường dẫn: danh sách}}.")
+            out.append(f"Dữ liệu JSON đã tải được: {SITE}/api.json = {{đường dẫn: danh sách}}.")
         else:
             out.append(f"Toàn văn {len(self.pages)} trang: {SITE}/pages.json = {{đường dẫn: văn bản}}; trong script dùng brok.site() để lấy dict này, brok.rows(đường dẫn) để lấy bảng của một trang dưới dạng danh sách dict {{tên cột: ô}}.")
         if self.missed:
@@ -769,6 +893,8 @@ def cmd_http(a):
     for r in requests:
         method = r.get("method", "GET").upper()
         try:
+            if method != "GET":
+                (SITE / "tables.json").unlink(missing_ok=True)
             status, final, kind, body = fetch(r["url"], method, r.get("data"), r.get("json"))
         except Exception as e:
             unsure = " KHÔNG RÕ thao tác ghi đã thành công chưa: đọc lại trạng thái trước khi gửi lại." if method != "GET" else ""
@@ -782,6 +908,28 @@ def cmd_http(a):
             text = parsed.text() if parsed else raw
             if parsed and method != "GET" and status < 400 and (again := confirmation(parsed, r, final)):
                 results[-1]["confirm"] = again
+            if method == "GET" and a.get("read_back"):
+                if parsed:
+                    results[-1]["rows"] = [" | ".join(re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", cell)
+                                                     for cell in row) for t in parsed.tables for row in t][:3000]
+                elif "json" in kind:
+                    records = json.loads(raw)
+                    if isinstance(records, dict):
+                        records = records.get("items", [records])
+                    results[-1]["rows"] = [" | ".join(str(v) for v in record.values() if isinstance(v, (str,int,float)))
+                                           for record in records[:3000] if isinstance(record, dict)]
+            if len(results[-1].get("rows", [])) >= 3000:
+                results[-1]["truncated"] = True
+            if method == "POST" and not results[-1].get("confirm"):
+                if "json" in kind:
+                    try:
+                        fields = json.loads(raw)
+                    except ValueError:
+                        fields = {}
+                    if isinstance(fields, dict) and (fields.get("success") is False or fields.get("ok") is False or fields.get("error")):
+                        results[-1]["rejected"] = True
+                elif parsed and re.search(r'role=["\x27]alert|class=["\x27][^"\x27]*(?:error|invalid-feedback)', raw, re.I):
+                    results[-1]["rejected"] = True
             if a.get("grep"):
                 lines = [line for line in text.splitlines() if re.search(a["grep"], line, re.I)]
                 text = f"[{len(lines)} dòng khớp {a['grep']!r}]\n" + "\n".join(lines)
@@ -884,8 +1032,10 @@ def scanned():
 def number_picture(path, n):
     """The number is written on the picture itself: among many pages the model loses count, and a whole run of pages would then
     carry the text of its neighbours."""
-    sh(["convert", str(path), "-background", "yellow", "-gravity", "north", "-splice", "0x56", "-fill", "black", "-pointsize", "40",
+    numbered = sh(["convert", str(path), "-background", "yellow", "-gravity", "north", "-splice", "0x56", "-fill", "black", "-pointsize", "40",
         "-annotate", "+0+4", f"TRANG SO {n:02d}", "-quality", "88", str(path)])
+    if numbered.returncode:
+        raise ValueError("Không đánh số được ảnh. Kiểm tra ImageMagick và font.")
 
 
 def cmd_pack(a):
@@ -1074,6 +1224,9 @@ def cmd_aim(a):
     full = unique("img", "ngam.png")
     screen.shot(full)
     images, digests = [], []
+    size = image_size(full)
+    if re.fullmatch(r"\d+x\d+", size):
+        screen.size = tuple(map(int, size.split("x")))
     for x, y in a["points"][:6]:
         px, py = round(x / 1000 * screen.size[0]), round(y / 1000 * screen.size[1])
         cut = unique("img", "ngam_nho.png")
@@ -1092,10 +1245,25 @@ def cmd_gui(a):
         return {"ok": False, "text": "Bài này không có màn hình."}
     screen = HttpScreen() if kind == "http" else LocalScreen()
     shots, notes, ok, points = [], [], True, []
+    previous = HOME / "last-frame.png"
+    signature = ""
+    actions = a.get("actions") or []
+    if any("x" in item for item in actions) or a.get("commits"):
+        now = unique("img", "before.png")
+        screen.shot(now)
+        size = image_size(now)
+        if re.fullmatch(r"\d+x\d+", size):
+            screen.size = tuple(map(int, size.split("x")))
+        if not previous.exists() or not same_picture(previous, now):
+            actions, ok = [], False
+            notes.append("Màn hình đã đổi, CHƯA chạy. Xem lại ảnh và nhắm lại.")
 
     def capture():
         target = unique("img", "man_hinh.png")
         screen.shot(target)
+        nonlocal signature
+        signature = hashlib.sha256(sh(["convert", str(target), "-resize", "200x", "-depth", "8", "rgb:-"]).stdout or target.read_bytes()).hexdigest()
+        shutil.copyfile(target, previous)
         mark(target, points)
         points.clear()
         shots.append(str(target))
@@ -1121,7 +1289,10 @@ def cmd_gui(a):
             target = unique("img", "trang.png")
             screen.shot(target)
             if seen and same_picture(seen, target):
-                return
+                time.sleep(0.45)
+                screen.shot(target)
+                if same_picture(seen, target):
+                    return
             seen = target
             pages.append(str(target))
             screen.act({**place, "dy": 4 if kind == "http" else 3})
@@ -1129,7 +1300,7 @@ def cmd_gui(a):
         notes.append(f"read_page chỉ chép {READ_PICTURES} màn hình một lần gọi, phần sau CHƯA đọc.")
 
     last, opened = None, False
-    for n, raw in enumerate(a.get("actions") or [], 1):
+    for n, raw in enumerate(actions, 1):
         try:
             steps = [normalise(step, screen.size, a.get("scale")) for step in expand(raw)]
             opened = last == "goto" or last == "wait" and opened
@@ -1151,7 +1322,7 @@ def cmd_gui(a):
             ok, last = False, None
             notes.append(f"thao tác {n} {json.dumps(raw, ensure_ascii=False)} lỗi: {e}. Các thao tác sau nó CHƯA chạy.")
             break
-    if last != "screenshot":
+    if last != "screenshot" or len(shots) >= 4:
         time.sleep(0.6)
         capture()
     screens = list(shots)
@@ -1168,7 +1339,7 @@ def cmd_gui(a):
         number_picture(path, n)
     if screens:     # only the newest is used for pointing; the others are only read, and big pictures slow the model down
         shots[len(screens) - 1] = enlarge(screens[-1])
-    return {"ok": ok, "text": "\n".join(notes) or "Đã chạy các thao tác.", "images": shots, "pages": pages}
+    return {"ok": ok, "text": "\n".join(notes) or "Đã chạy các thao tác.", "images": shots, "pages": pages, "signature": signature, "stale": bool(a.get("actions") and not actions)}
 
 
 # ---------------------------------------------------------------- first look and final check
@@ -1246,14 +1417,17 @@ def cmd_look(a):
             origin = HOME / "origin"
             if not origin.exists():
                 origin.write_text(url)
-            if any(seen_url.startswith(url_origin(url)) for seen_url in seen_urls):
+            if any(url_origin(seen_url) == url_origin(url) for seen_url in seen_urls):
                 continue
             seen_urls.append(url)
+            (HOME / "origins.txt").write_text("\n".join(url_origin(u) for u in seen_urls))
             try:
                 out.append("\n" + overview(url, budget=max(12_000, budget)))
             except Exception as e:
                 out.append(f"\n### Trang {url} -> lỗi {type(e).__name__}: {e}")
     result = {"ok": True, "text": "\n".join(out), "kind": kind, "screen": screen, "images": [], "scans": scanned()}
+    if kind == "web" and seen_urls:
+        result["origin"] = seen_urls[0]
     if screen:
         result["size"] = list((HttpScreen if screen == "http" else LocalScreen).size)
         try:
@@ -1300,17 +1474,19 @@ def formula_errors(path):
                 if isinstance(c.value, str) and c.value.startswith("=")]
     if not formulas:
         return [], []
-    folder = HOME / "recalc"
-    folder.mkdir(exist_ok=True)
+    folder = Path(tempfile.mkdtemp(dir=HOME, prefix="recalc-"))
     sh(["soffice", "--headless", f"-env:UserInstallation=file://{HOME}/lo", "--convert-to", "xlsx", "--outdir", str(folder), str(path)], 60)
-    done = openpyxl.load_workbook(folder / Path(path).name, data_only=True)
+    converted = folder / Path(path).with_suffix(".xlsx").name
+    if not converted.exists():
+        raise RuntimeError("Không có tệp tính lại")
+    done = openpyxl.load_workbook(converted, data_only=True)
     values = [(c, done[c.parent.title][c.coordinate].value) for c in formulas if c.parent.title in done.sheetnames]
     bad = [f"{c.parent.title}!{c.coordinate} = {v}" for c, v in values if isinstance(v, str) and v.startswith("#")]
     return bad, [f"{c.coordinate}={v}" for c, v in values[:40]]
 
 
 def cmd_check(a):
-    problems, notes = [], []
+    problems, notes, unchecked = [], [], []
     before, after = json.loads((HOME / "goc.json").read_text()), snapshot()
     changed = [p for p in before if p in after and before[p] != after[p]]
     removed, added = [p for p in before if p not in after], [p for p in after if p not in before]
@@ -1338,7 +1514,10 @@ def cmd_check(a):
                 notes.append(f"{name}:\n{clip(text, 4000)}")
             elif ext in SHEET_EXT:
                 import openpyxl
-                openpyxl.load_workbook(path)
+                book = openpyxl.load_workbook(path, read_only=True)
+                for ws in book:
+                    notes.append(f"{ws.title}: {ws.max_row} dòng, {ws.max_column} cột")
+                book.close()
                 origin = next((p for p in before if Path(p).name == path.name), None)
                 if origin and Path(origin).exists():
                     found = diff_xlsx(path, origin)
@@ -1347,25 +1526,47 @@ def cmd_check(a):
                                  for n in found if n.startswith(CHANGED_SHEETS)]
                 else:
                     notes.append(f"{name}:\n{clip(read_xlsx(path), 4000)}")
-                bad, computed = formula_errors(path)
+                try:
+                    bad, computed = formula_errors(path)
+                except (OSError, RuntimeError, subprocess.TimeoutExpired):
+                    unchecked.append(name)
+                    notes.append(f"{name}: chưa tính lại được công thức")
+                    continue
                 if bad:
                     problems.append(f"{name} có công thức lỗi: {bad[:10]}")
                 if computed:
                     notes.append(f"{name}: giá trị công thức sau khi LibreOffice tính lại: {'; '.join(computed)}")
+            elif ext in (".docx", ".pptx", ".zip", ".odt"):
+                with zipfile.ZipFile(path) as z:
+                    if z.testzip():
+                        raise ValueError("CRC")
+                    notes.append(f"{name}: {len(z.namelist())} mục")
+            elif ext == ".pdf" or ext in IMAGE_EXT:
+                if ext == ".pdf" and not pdf_pages(path):
+                    raise ValueError("PDF")
+                label = image_size(path) if ext != ".pdf" else "PDF"
+                if label == "không đọc được":
+                    raise ValueError("Invalid image")
+                notes.append(f"{name}: {label}")
             else:
-                text = path.read_bytes().decode("utf-8")
+                text = path.read_bytes().decode("utf-8-sig")
                 if ext == ".csv":
-                    widths = {len(r) for r in csv.reader(io.StringIO(text)) if r}
+                    try:
+                        dialect = csv.Sniffer().sniff(text[:8192], delimiters=",;\t|")
+                    except csv.Error:
+                        dialect = csv.excel
+                    widths = {len(r) for r in csv.reader(io.StringIO(text), dialect, strict=True) if r}
                     if len(widths) > 1:
                         problems.append(f"{name}: các dòng có số cột khác nhau {sorted(widths)}; giá trị chứa dấu phẩy phải nằm trong ngoặc kép.")
                 notes.append(f"{name}:\n{clip(text, 4000)}")
-        except ImportError:
+        except (ImportError, FileNotFoundError):
+            unchecked.append(name)
             notes.append(f"{name}: chưa kiểm được nội dung vì thiếu openpyxl")
         except Exception as e:
             problems.append(f"{name} không mở được đúng định dạng: {type(e).__name__}: {e}")
     if OUTPUT.exists():
         notes.append("Toàn bộ /app/output: " + ", ".join(tree_all(OUTPUT)[:60]))
-    return {"ok": not problems, "problems": problems, "text": "\n".join(notes), "odd": odd_things(a)}
+    return {"ok": not problems, "problems": problems, "text": "\n".join(notes), "odd": odd_things(a), "unchecked": unchecked}
 
 
 def odd_things(a):
@@ -1410,7 +1611,36 @@ def tree_all(root):
     return [f"{p.relative_to(root)} ({p.stat().st_size} B)" for p in sorted(Path(root).rglob("*")) if p.is_file()]
 
 
-COMMANDS = {"look": cmd_look, "read": cmd_read, "http": cmd_http, "image": cmd_image, "pack": cmd_pack, "gui": cmd_gui, "aim": cmd_aim, "check": cmd_check}
+def checkpoint(a):
+    folder = Path(tempfile.mkdtemp(dir=HOME, prefix="checkpoint-"))
+    for name in a["outputs"]:
+        path = Path(name)
+        if not path.is_file() or not path.resolve().is_relative_to(OUTPUT.resolve()):
+            return {"ok": False}
+        target = folder / path.relative_to(OUTPUT)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, target)
+    return {"ok": True, "folder": str(folder)}
+
+
+def restore(a):
+    folder = Path(a["folder"])
+    if folder.parent != HOME or not folder.name.startswith("checkpoint-"):
+        raise ValueError("checkpoint")
+    for saved in folder.rglob("*"):
+        if saved.is_file():
+            dest = OUTPUT / saved.relative_to(folder)
+            if not dest.resolve().is_relative_to(OUTPUT.resolve()):
+                raise ValueError("output")
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as tmp:
+                path = Path(tmp.name)
+            shutil.copy2(saved, path)
+            os.replace(path, dest)
+    return {"ok": True}
+
+
+COMMANDS = {"checkpoint": checkpoint, "restore": restore, "look": cmd_look, "read": cmd_read, "http": cmd_http, "image": cmd_image, "pack": cmd_pack, "gui": cmd_gui, "aim": cmd_aim, "check": cmd_check}
 
 
 def main():

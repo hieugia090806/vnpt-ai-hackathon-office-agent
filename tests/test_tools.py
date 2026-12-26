@@ -262,7 +262,7 @@ async def test_looking_page_by_page_is_pointed_out_and_an_inner_commits_counts()
     assert "gộp" not in (await screen.gui(Screen(), state, look * 2)).text and state.single_looks == 0
     await screen.gui(Screen(), state, [{"type": "click", "point": [5, 5]}, {"type": "screenshot", "commits": True}])
     assert "đoạn cuối" in (await screen.gui(Screen(), state, [{"type": "fill", "text": "số 68 đường Nguyễn Chí Thanh"}, {"type": "screenshot"}])).text
-    assert len(state.ledger) == 1 and "commits" not in str(Screen.calls)
+    assert len(state.ledger) == 1 and not any("commits" in step for batch in Screen.calls for step in batch.get("actions", []))
 
 
 def test_codes_of_another_kind_and_extra_files_are_questioned(tmp_path, monkeypatch):
@@ -308,7 +308,7 @@ def test_text_with_broken_encoding_is_repaired():
     assert still_garbled(ungarble("Quyá»nh"))
 
 
-async def test_a_commit_that_misses_the_button_is_stopped_once():
+async def test_a_commit_that_misses_the_button_stays_blocked():
     class Seen(Screen):
         async def helper(self, name, args, timeout):
             return {"ok": True, "text": "", "images": ["x"], "digests": ["d1"]} if name == "aim" else await super().helper(name, args, timeout)
@@ -321,11 +321,12 @@ async def test_a_commit_that_misses_the_button_is_stopped_once():
             return type("R", (), {"content": '{"anh": [{"chu": "", "loai": "trong"}]}'})()
 
     state, send = State(Config(), kind="screen", gate_shown=True), [{"type": "fill", "point": [5, 5], "text": "x"}, {"type": "click", "point": [806, 742]}, {"type": "screenshot"}]
-    first = await screen.gui(Seen(), state, send, commits=True, llm=Eyes())
+    send = send[1:]
+    first = await screen.gui(Seen(), state, send, note="R1 approval", commits=True, llm=Eyes())
     assert not first.ok and "không nằm trên nút nào" in first.text and not state.ledger
-    assert (await screen.gui(Seen(), state, send, commits=True, llm=Eyes())).ok and state.ledger
+    assert not (await screen.gui(Seen(), state, send, note="R1 approval", commits=True, llm=Eyes())).ok and not state.ledger
     typing = [{"type": "click", "point": [5, 5]}, {"type": "type", "text": "x"}, {"type": "click", "point": [806, 742]}]
-    assert (await screen.gui(Seen(), State(Config(), kind="screen", gate_shown=True), typing, commits=True, llm=Eyes())).ok
+    assert not (await screen.gui(Seen(), State(Config(), kind="screen", gate_shown=True), typing, commits=True, llm=Eyes())).ok
 
 
 def test_open_records_at_the_end_of_a_long_list_are_read(tmp_path, monkeypatch):
@@ -382,8 +383,8 @@ async def test_a_whole_page_comes_back_as_text():
 
 
 def test_a_blinking_cursor_does_not_make_another_page(tmp_path):
-    if not shutil.which("convert"):
+    if not shutil.which("convert") or not shutil.which("compare"):
         pytest.skip("cần ImageMagick")
     for name, box in (("a", "0,0 1,20"), ("b", "0,0 0,0"), ("c", "0,0 200,200")):
-        brok.sh(["convert", "-size", "400x300", "xc:white", "-fill", "black", "-draw", f"rectangle {box}", str(tmp_path / f"{name}.png")])
+        brok.sh([shutil.which("convert"), "-size", "400x300", "xc:white", "-fill", "black", "-draw", f"rectangle {box}", str(tmp_path / f"{name}.png")])
     assert brok.same_picture(tmp_path / "a.png", tmp_path / "b.png") and not brok.same_picture(tmp_path / "a.png", tmp_path / "c.png")

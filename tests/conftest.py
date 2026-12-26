@@ -86,7 +86,7 @@ class FakeEnvironment:
             (root / folder).mkdir(parents=True)
 
     def local(self, text: str) -> str:
-        return text.replace('"/app"', f'"{self.root}/app"').replace("/app/", f"{self.root}/app/").replace("/tmp/brok", f"{self.root}/tmp/brok")
+        return text.replace('"/app"', f'"{self.root.as_posix()}/app"').replace("/app/", f"{self.root.as_posix()}/app/").replace("/tmp/brok", f"{self.root.as_posix()}/tmp/brok")
 
     def local_arguments(self, match) -> str:
         return match[1] + base64.b64encode(self.local(base64.b64decode(match[2]).decode()).encode()).decode()
@@ -94,8 +94,10 @@ class FakeEnvironment:
     async def exec(self, command: str, timeout_sec: int | None = None, **_):
         self.commands.append(command)
         command = re.sub(r"(brok\.py \w+ )([A-Za-z0-9+/=]+)", self.local_arguments, command)
+        if os.name == "nt":
+            command = command.replace("python3 ", "python ")
         done = await asyncio.to_thread(subprocess.run, ["bash", "-c", self.local(command)], capture_output=True, text=True, timeout=timeout_sec,
-                                       env={**os.environ, "PATH": f"{Path(sys.executable).parent}:{os.environ['PATH']}"})
+                                       env={**os.environ, "PATH": f"{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}"})
         return SimpleNamespace(return_code=done.returncode, stdout=done.stdout, stderr=done.stderr)
 
     async def upload_file(self, source, target):
@@ -112,8 +114,15 @@ class FakeEnvironment:
 def no_waiting(monkeypatch):
     """Retries wait for seconds or for the next minute; the tests must not."""
     real = asyncio.sleep
-    monkeypatch.setattr(llm_module.asyncio, "sleep", lambda seconds: real(0))
-    monkeypatch.setattr(llm_module, "PACE", llm_module.Pace())
+    pace = llm_module.Pace()
+    monkeypatch.setattr(llm_module, "PACE", pace)
+    # Fake sleep must also advance the rate-limit window.
+    async def advance(seconds):
+        if seconds > 0.05:
+            pace.closed_until = 0
+            pace.minute = -1
+        await real(0)
+    monkeypatch.setattr(llm_module.asyncio, "sleep", advance)
 
 
 @pytest.fixture

@@ -20,7 +20,7 @@ VIEW_IMAGE = {"name": "view_image", "description": "Xem trực tiếp ảnh ho�
                   "paths": {"type": "array", "items": {"type": "string"}, "description": "tối đa 4 ảnh"},
                   "crop": {"type": "array", "items": {"type": "integer"}, "description": "[x1, y1, x2, y2] thang 0-1000 của ảnh (sau khi xoay)"},
                   "rotate": ROTATE}}}
-READ_IMAGES = {"name": "read_images", "description": "Đọc chữ và số trên ảnh hoặc trang PDF. Hai mô hình đọc độc lập; so hai bản để biết chỗ nào chắc, "
+READ_IMAGES = {"name": "read_images", "description": "Đọc chữ và số trên ảnh hoặc trang PDF. Trường số hoặc mơ hồ dùng hai lần đọc; so hai bản để biết chỗ nào chắc, "
                "chỗ khác nhau thì xem lại bằng view_image có crop. Hợp với hóa đơn, phiếu, bảng chụp, chữ viết tay.",
                "parameters": {"type": "object", "required": ["paths", "question"], "properties": {
                    "paths": {"type": "array", "items": {"type": "string"}, "description": "tối đa 36 ảnh; đưa hết mọi ảnh cần đọc vào một lần gọi"},
@@ -75,8 +75,11 @@ async def transcribe(box: Container, llm: LLM, on_reply, scans: list[dict], budg
             except Exception as e:      # those pages are asked for once more, then listed as unread
                 llm.logger.warning("chưa chép được %d trang quét: %s: %s", len(group), type(e).__name__, str(e)[:200])
                 return
-            for number, text in re.findall(r"^=+ *(?:Ảnh *|TRANG S[OỐ] *)?(\d+)[^\n]*\n(.*?)(?=^=+ *(?:Ảnh *|TRANG S[OỐ] *)?\d+|\Z)", reply.content + "\n", re.S | re.M):
-                if 1 <= int(number) <= len(group) and reply.finish_reason != "length":
+            pairs = re.findall(r"^=+ *(?:Ảnh *|TRANG S[OỐ] *)?(\d+)[^\n]*\n(.*?)(?=^=+ *(?:Ảnh *|TRANG S[OỐ] *)?\d+|\Z)", reply.content + "\n", re.S | re.M)
+            counts = Counter(int(n) for n, _ in pairs if len(n) < 5)
+            for number, text in pairs:
+                if (len(number) < 5 and counts[int(number)] == 1 and text.strip()
+                        and 1 <= int(number) <= len(group) and reply.finish_reason == "stop"):
                     texts[group[int(number) - 1]] = re.sub(r"^TRANG S[OỐ] *\d+\s*", "", text.strip())
 
     async def all_pages() -> None:
@@ -118,6 +121,17 @@ async def view_image(box: Container, state: State, paths, crop=None, rotate=None
     return ToolResult(done["text"], done["ok"], await box.images(done.get("images", [])))
 
 
+async def joined(*coroutines):
+    tasks = [asyncio.create_task(c) for c in coroutines]
+    try:
+        return await asyncio.gather(*tasks)
+    finally:
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
 async def read_images(box: Container, state: State, llm: LLM, on_reply, paths, question: str, rotate=None) -> ToolResult:
     paths = [paths] if isinstance(paths, str) else list(paths)
     skipped = paths[36:]
@@ -139,11 +153,16 @@ async def read_images(box: Container, state: State, llm: LLM, on_reply, paths, q
             return "ảnh quá lớn, hãy đọc ít ảnh hơn mỗi lần"
         return reply.content
 
-    jobs = [(group, role) for group in groups for role in ("swift", "pro")]
-    answers = await asyncio.gather(*(one(*job) for job in jobs))
+    # One transcription first. A second reader is appropriate for ambiguity, amounts and handwritten identifiers.
+    first_pass = await joined(*(one(group, "swift") for group in groups))
+    async def second(group, first):
+        if re.search(r"mờ|không đọc|unclear|\?|amount|tiền|handwrit|viết tay|mã|invoice|số|\d", question + " " + first, re.I):
+            return await one(group, "pro")
+        return "(bỏ qua vì không có trường số hay dấu hiệu mơ hồ)"
+    second_pass = await joined(*(second(g, t) for g, t in zip(groups, first_pass)))
     out = []
     for i, group in enumerate(groups):
-        first, second = answers[2 * i], answers[2 * i + 1]
+        first, second = first_pass[i], second_pass[i]
         out.append(f"### Ảnh {', '.join(group)}\n[Lần đọc 1]\n{first}\n[Lần đọc 2]\n{second}")
     if skipped:
         out.append(f"CHƯA ĐỌC {len(skipped)} ảnh cuối: {', '.join(skipped)}")

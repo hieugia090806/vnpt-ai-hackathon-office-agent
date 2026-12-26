@@ -73,15 +73,15 @@ async def test_the_trajectory_is_on_disk_after_every_call(make_run):
 async def test_a_missing_output_is_sent_back(make_run):
     run, client = await make_run(PLAN, answer("", ("finish", {"summary": "xong"})), answer("", WRITE), answer("", ("finish", {"summary": "xong"})))
     await run.go()
-    assert run.ended == "xong"
+    assert run.ended == "đã kiểm cấu trúc, chưa soát nội dung"
     assert "answer.json" in client.requests[2]["messages"][-1]["content"]
 
 
-async def test_a_failed_review_is_sent_back_once(make_run):
+async def test_a_free_text_review_cannot_trigger_a_rewrite(make_run):
     run, _ = await make_run(PLAN, answer("", WRITE), answer("", ("finish", {"summary": "xong"})), answer('{"pass": false, "issues": ["tổng sai"]}'),
                             answer("đã xem lại", ("finish", {"summary": "xong"})))
     await run.go()
-    assert run.corrections == 1 and run.ended == "xong"
+    assert run.corrections == 0 and run.state.review == "unsupported"
 
 
 async def test_gateway_failure_surfaces_and_leaves_a_trajectory(make_run):
@@ -109,6 +109,7 @@ def test_helper_source_is_plain_python():
 
 async def test_a_screen_task_does_not_end_before_anything_was_pressed(make_run):
     run, client = await make_run(answer("", ("finish", {"summary": "xong"})), answer("", ("finish", {"summary": "xong"})), PASS)
+    await run.box.helper("look", {"instruction": STATEMENT})
     run.state.kind, run.outputs, run.tools = "screen", [], []
     run.seen, run.plan = Look(""), Plan()
     run.talk = Conversation("s", {"role": "user", "content": "đề"}, keep_turns=6, keep_images=2)
@@ -121,8 +122,9 @@ async def test_the_late_warning_asks_for_pending_actions_first(make_run):
     run, _ = await make_run(config=Config(soft_deadline=0))
     run.state.kind = "web"
     run.talk = Conversation("s", {"role": "user", "content": "đề"}, keep_turns=6, keep_images=2)
+    run.clock.start -= 1  # simulate elapsed time even with a coarse timer
     run.warn_when_late()
-    assert "CHƯA thực hiện trên phần mềm" in run.talk.messages()[-1]["content"] and run.state.gate_shown
+    assert "CHƯA thực hiện trên phần mềm" in run.talk.messages()[-1]["content"] and not run.state.gate_shown
 
 
 async def test_setup_brings_openpyxl_along(tmp_path):

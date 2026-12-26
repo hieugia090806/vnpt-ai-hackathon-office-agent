@@ -18,6 +18,7 @@ class Look:
     text: str
     kind: str = "files"
     images: list[bytes] = field(default_factory=list)
+    origin: str = ""
 
 
 @dataclass
@@ -33,18 +34,31 @@ class Plan:
         return "\n".join(f"{name}:\n" + "\n".join(f"- {item}" for item in items) for name, items in names if items)
 
 
+OPTIONAL = re.compile(
+    r"\b(?:do not|don't|never|must not|should not|avoid|forbidden|example|for instance|e\.g|optional(?:ly)?|"
+    r"if|unless|otherwise|may (?:write|create|save)|instead of|read from|rather than|"
+    r"không (?:được |cần |được phép )?(?:tạo|ghi|lưu|xuất|nộp|đụng|sửa)|cấm|đừng|ví dụ|chẳng hạn|"
+    r"nếu|chỉ khi|trường hợp|tùy chọn|tuỳ chọn|có thể (?:ghi|lưu|tạo)|thay vì|đọc từ)\b", re.I)
+QUOTED = re.compile(r"""([^\w/])(/app/output/[^"'\n\x60]+)\1""")
+BOUNDARY = re.compile(r"[;\n]|[.!?]\s+|\b(?:but|nhưng)\b|,\s*(?:and |và )(?=(?:write|save|create|ghi|tạo|lưu)\b)", re.I)
+
+
 def expected_outputs(instruction: str) -> list[str]:
-    """Output files named in the statement. Paths that hold a placeholder such as <thu_muc> are cut at the folder."""
+    """Only unconditional paths belong in the missing-file check. Keep all clauses in the original prompt."""
     found = []
-    for match in OUTPUT_PATH.finditer(instruction):
-        path = match.group().rstrip(".:/")
-        if match.end() < len(instruction) and instruction[match.end()] == "<":
-            path = path.rpartition("/")[0] if not match.group().endswith("/") else path
-        if "..." in path:
-            path = path.partition("/...")[0]
-        if path != "/app/output" and path not in found:
-            found.append(path)
-    # "do not write a file there" statements never name a file, so every named path is required.
+    for clause in BOUNDARY.split(instruction):
+        quoted = {m.start(2):m[2] for m in QUOTED.finditer(clause) if m[1] in "\"'\x60"}
+        for match in OUTPUT_PATH.finditer(clause):
+            raw = quoted.get(match.start(), match.group())
+            prefix, suffix = clause[:match.start()], clause[match.start()+len(raw):]
+            if OPTIONAL.search(prefix) or re.match(r"""^[\s"'\x60)]*(?:(?:is |là )?(?:optional|forbidden|tùy chọn)|if\b|only if\b|nếu\b|chỉ khi\b|must not\b|không được\b)""", suffix, re.I):
+                continue
+            path = raw.rstrip(".:/")
+            if any(c in path for c in "<{*") or "..." in path or suffix.startswith(("<", "{", "*")):
+                stem = re.split(r"<|\{|\*|\.\.\.",raw)[0]
+                path = stem.rpartition("/")[0]
+            if path.startswith("/app/output/") and ".." not in path.split("/") and path not in found:
+                found.append(path)
     return found
 
 
@@ -52,7 +66,7 @@ async def look(box: Container, instruction: str, llm: LLM | None = None, on_repl
     done = await box.helper("look", {"instruction": instruction}, 120)
     if llm and done.get("scans"):
         done["text"] += "\n\n" + await transcribe(box, llm, on_reply, done["scans"], 36_000, instruction)
-    return Look(done["text"], done.get("kind", "files"), await box.images(done.get("images", [])))
+    return Look(done["text"], done.get("kind", "files"), await box.images(done.get("images", [])), done.get("origin",""))
 
 
 def strings(value) -> list[str]:

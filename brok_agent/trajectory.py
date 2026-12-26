@@ -38,11 +38,13 @@ class Trajectory:
         used[1] += reply.completion_tokens
         step = {"source": "agent", "model_name": reply.model, "message": reply.content or "", "llm_call_count": 1,
                 "metrics": {"prompt_tokens": reply.prompt_tokens, "completion_tokens": reply.completion_tokens},
-                "extra": {"response_id": reply.id, "purpose": purpose, "finish_reason": reply.finish_reason,
+                "extra": {"response_id": reply.id, "discarded": reply.discarded, "purpose": purpose, "finish_reason": reply.finish_reason,
                           "reasoning": reply.effort, "seconds": round(reply.seconds, 2), "waited": round(reply.waited, 2)}}
         if reply.reasoning:
             step["reasoning_content"] = reply.reasoning
-        if reply.tool_calls:
+        if reply.discarded and reply.tool_calls:
+            step["extra"]["unexecuted"] = reply.raw_calls
+        elif reply.tool_calls:
             step["tool_calls"] = [{"tool_call_id": c.id, "function_name": c.name, "arguments": c.arguments} for c in reply.tool_calls]
         return self._add(step)
 

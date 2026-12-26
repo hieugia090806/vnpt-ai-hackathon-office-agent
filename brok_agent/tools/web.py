@@ -1,23 +1,60 @@
 """http_request, with the write review and the ledger that stops duplicates."""
+
 from __future__ import annotations
 
 import json
+import re
+from urllib.parse import urldefrag, urljoin
 
 from ..prompts import load
 from .base import Container, State, ToolResult
 
-HTTP_REQUEST = {"name": "http_request", "description": "Mở một hoặc nhiều trang của phần mềm web, hoặc gửi form (POST). Cookie phiên được gửi kèm. Tệp đính kèm được tải về và đọc luôn.",
-                "parameters": {"type": "object", "required": [], "properties": {
-                    "requests_file": {"type": "string", "description": "thay cho requests khi có nhiều hơn 5 yêu cầu ghi: đường dẫn tệp JSON là danh sách các yêu cầu cùng dạng, do run_python tạo ra từ dữ liệu đã tính (tối đa 60)"},
-                    "send_held": {"type": "boolean", "description": "true để gửi đúng các yêu cầu vừa bị giữ lại chờ rà soát, không phải viết lại"},
-                    "requests": {"type": "array", "description": "tối đa 15 yêu cầu, chạy lần lượt", "items": {
-                        "type": "object", "required": ["url"], "properties": {
-                            "method": {"type": "string", "enum": ["GET", "POST"]},
-                            "url": {"type": "string"},
-                            "data": {"type": "object", "description": "các trường của form"},
-                            "json": {"type": "object", "description": "thân JSON, chỉ khi trang là API JSON"}}}},
-                    "grep": {"type": "string", "description": "biểu thức chính quy; chỉ trả về các dòng khớp"},
-                    "reason": {"type": "string", "description": "bắt buộc khi POST: đối tượng, quyết định, điều khoản làm căn cứ"}}}}
+HTTP_REQUEST = {
+    "name": "http_request",
+    "description": "Mở một hoặc nhiều trang của phần mềm web, hoặc gửi form (POST). Cookie phiên được gửi kèm. Tệp đính kèm được tải về và đọc luôn.",
+    "parameters": {
+        "type": "object",
+        "required": [],
+        "properties": {
+            "requests_file": {
+                "type": "string",
+                "description": "thay cho requests khi có nhiều hơn 5 yêu cầu ghi: đường dẫn tệp JSON là danh sách các yêu cầu cùng dạng, do run_python tạo ra từ dữ liệu đã tính (tối đa 60)",
+            },
+            "send_held": {
+                "type": "boolean",
+                "description": "true để gửi đúng các yêu cầu vừa bị giữ lại chờ rà soát, không phải viết lại",
+            },
+            "requests": {
+                "type": "array",
+                "description": "tối đa 15 yêu cầu, chạy lần lượt",
+                "items": {
+                    "type": "object",
+                    "required": ["url"],
+                    "properties": {
+                        "method": {"type": "string", "enum": ["GET", "POST"]},
+                        "url": {"type": "string"},
+                        "data": {"type": "object", "description": "các trường của form"},
+                        "json": {"type": "object", "description": "thân JSON, chỉ khi trang là API JSON"},
+                    },
+                },
+            },
+            "verify": {
+                "type": "array",
+                "description": "Đọc lại sau POST. Mỗi mục chỉ rõ Wn, trang GET, mã đối tượng, trạng thái cần thấy trên cùng dòng.",
+                "items": {
+                    "type": "object",
+                    "required": ["write", "url", "entity", "expected"],
+                    "properties": {k: {"type": "string"} for k in ("write", "url", "entity", "expected")},
+                },
+            },
+            "grep": {"type": "string", "description": "biểu thức chính quy; chỉ trả về các dòng khớp"},
+            "reason": {
+                "type": "string",
+                "description": "bắt buộc khi POST: đối tượng, quyết định, điều khoản làm căn cứ",
+            },
+        },
+    },
+}
 
 
 MOST, MOST_FROM_FILE = 15, 60
@@ -25,10 +62,25 @@ MOST, MOST_FROM_FILE = 15, 60
 
 def signature(request: dict) -> str:
     body = request.get("json") if request.get("json") is not None else request.get("data") or {}
-    return f"{request['url']} {json.dumps(body, ensure_ascii=False, sort_keys=True)}"
+    return f"{urldefrag(request['url'])[0]} {json.dumps(body, ensure_ascii=False, sort_keys=True)}"
 
 
-async def http_request(box: Container, state: State, requests=None, grep=None, reason=None, requests_file=None, send_held=False) -> ToolResult:
+async def http_request(
+    box: Container,
+    state: State,
+    requests=None,
+    grep=None,
+    reason=None,
+    requests_file=None,
+    send_held=False,
+    verify=None,
+) -> ToolResult:
+    if verify is not None:
+        if requests or requests_file or send_held:
+            return ToolResult("verify phải dùng riêng.", False)
+        return await read_back(box, state, verify)
+    if send_held and (requests or requests_file):
+        return ToolResult("send_held không kèm requests.", False)
     if send_held and not requests and not requests_file:
         if not state.held:
             return ToolResult("Không có yêu cầu nào đang được giữ lại.", ok=False)
@@ -42,45 +94,158 @@ async def http_request(box: Container, state: State, requests=None, grep=None, r
         return ToolResult("Thiếu requests hoặc requests_file.", ok=False)
     most = MOST_FROM_FILE if requests_file or send_held else MOST
     if len(requests) > most:
-        return ToolResult(f"Chưa chạy yêu cầu nào: có {len(requests)} yêu cầu, mỗi lần tối đa {most}. Hãy chia ra, hoặc dùng requests_file.", ok=False)
+        return ToolResult(
+            f"Chưa chạy yêu cầu nào: có {len(requests)} yêu cầu, mỗi lần tối đa {most}. Hãy chia ra, hoặc dùng requests_file.",
+            ok=False,
+        )
     requests = [{"url": r} if isinstance(r, str) else dict(r) for r in requests]
     for r in requests:
-        r["method"] = str(r.get("method") or ("POST" if r.get("data") and r.get("json") is None else "GET")).upper()
-        if isinstance(r.get("data"), str):
+        r["method"] = str(r.get("method") or ("POST" if "data" in r or "json" in r else "GET")).upper()
+        if r["method"] not in ("GET", "POST") or not isinstance(r.get("url"), str) or not r["url"].strip():
+            return ToolResult("Cần GET hoặc POST và url.", False)
+        if (r["method"] == "GET" and "json" in r) or ("data" in r and "json" in r):
+            return ToolResult("Thân JSON cần POST và không kèm data.", False)
+        if any(not isinstance(r[k], dict) for k in ("json", "data") if k in r):
             return ToolResult("data phải là object {trường: giá trị}.", ok=False)
-        reason = reason or r.get("reason")       # models often put it inside the request
-    writes, skipped = [r for r in requests if r["method"] != "GET"], ""
+        if state.origin:
+            r["url"] = urljoin(state.origin, r["url"])
+        reason = reason or r.get("reason")  # models often put it inside the request
+    if grep:
+        re.compile(grep)
+    unique, seen, writes = [], set(), []
+    for r in requests:
+        if r["method"] == "POST":
+            key = signature(r)
+            if key in seen or key in state.writes or key in state.confirmations:
+                continue
+            seen.add(key)
+            writes.append(r)
+        unique.append(r)
+    if not unique:
+        return ToolResult("Đã thử gửi trước đó. Không gửi trùng. Dùng verify để đọc lại.", False)
+    skipped = f"Đã chặn {len(requests) - len(unique)} thao tác trùng.\n" if len(requests) != len(unique) else ""
+    requests = unique
     if writes:
-        if not reason:
-            return ToolResult("Chưa gửi: thao tác ghi cần có reason (đối tượng, quyết định, điều khoản).", ok=False)
-        repeated = [signature(r) for r in writes if signature(r) in state.sent]
-        if len(repeated) == len(writes):
-            return ToolResult(f"Chưa gửi: thao tác này đã gửi thành công trước đó, gửi lại sẽ trùng: {repeated[:3]}. Hãy đọc trạng thái hiện tại.", ok=False)
-        if repeated:
-            requests = [r for r in requests if r["method"] == "GET" or signature(r) not in state.sent]
-            skipped = f"Bỏ qua {len(repeated)} thao tác đã gửi thành công trước đó: {repeated[:3]}\n\n"
+        if state.last_model and not state.last_model.endswith("v-pro"):
+            state.decide_next = True
+            return ToolResult("Chưa gửi. Cần Pro rà soát.", False)
+        if state.gate_pending or not isinstance(reason, str) or not reason.strip():
+            state.decide_next = True
+            return ToolResult("Chưa gửi. Cần rà lại bằng Pro và ghi reason (đối tượng, quyết định, điều khoản).", False)
         if state.gate():
             state.held, state.held_reason = requests, reason
-            return ToolResult(load("gate"), ok=False)
-    done = await box.helper("http", {"requests": requests, "grep": grep, "brief_writes": len(writes) > 8, "max_chars": int(state.config.tool_output_chars * (1.6 if len(requests) > 2 else 1))},
-                            min(150, 30 * len(requests) + 10))
-    results = done.get("results") or [{"status": 0}] * len(requests)
-    waiting = []
-    for r, result in zip(requests, results):
+            return ToolResult(load("gate"), False)
+        if (
+            any(signature(r) in state.confirmations.values() for r in state.held)
+            and not send_held
+            and any(signature(r) not in state.confirmations.values() for r in writes)
+        ):
+            return ToolResult("Còn trang xác nhận. Xử lý bằng send_held trước.", False)
+        # No response, cancellation or a partial batch must never make replay automatic.
+        for r in writes:
+            state.writes[signature(r)] = "unknown"
+    done = await box.helper(
+        "http",
+        {
+            "requests": requests,
+            "grep": grep,
+            "brief_writes": len(writes) > 8,
+            "max_chars": int(state.config.tool_output_chars * (1.6 if len(requests) > 2 else 1)),
+        },
+        min(150, 30 * len(requests) + 10),
+    )
+    results = done.get("results") or []
+    waiting = {signature(r): r for r in state.held if signature(r) in state.confirmations.values()}
+    notes = []
+    ok = done.get("ok", False) and len(results) == len(requests)
+    for index, r in enumerate(requests):
+        result = results[index] if index < len(results) else {}
+        status = result.get("status", 0)
         if r["method"] == "GET":
+            if status == 404:
+                state.invalid_urls.add(r["url"])
             continue
-        status = result["status"]
+        key = signature(r)
+        waiting.pop(key, None)
         if result.get("confirm"):
-            waiting.append(result["confirm"])
-            state.ledger.append(f"{r['method']} {signature(r)} -> CHƯA LƯU, mới tới trang xác nhận. Lý do: {reason}")
-            continue
-        if 200 <= status < 400:
-            state.sent.add(signature(r))
-        verdict = "đã gửi" if 200 <= status < 400 else "KHÔNG RÕ kết quả" if status == 0 else f"bị từ chối, HTTP {status}"
-        state.ledger.append(f"{r['method']} {signature(r)} -> {verdict}. Lý do: {reason}")
+            next_request = result["confirm"]
+            if signature(next_request) == key or signature(next_request) in state.writes:
+                ok = False
+                state.ledger.append(f"POST {key} -> xác nhận trùng, đã dừng.")
+                continue
+            waiting[signature(next_request)] = next_request
+            state.confirmations[key] = signature(next_request)
+            del state.writes[key]
+            verdict = "CHƯA LƯU"
+        else:
+            verdict = (
+                "rejected"
+                if result.get("rejected") or 400 <= status < 500
+                else "attempted"
+                if 200 <= status < 300
+                else "unknown"
+            )
+            state.writes[key] = verdict
+            if verdict == "rejected":
+                ok = False
+            if verdict == "attempted":
+                state.sent.add(key)  # transport only
+        state.ledger.append(f"POST {key} -> {verdict}. Lý do: {reason}")
     if writes:
-        state.held, state.held_reason = waiting, reason
-    if waiting:
-        skipped += (f"CHÚ Ý: {len(waiting)}/{len(writes)} thao tác CHƯA LƯU vì phần mềm hỏi xác nhận. Đọc nội dung xác nhận bên dưới; nếu đúng thì gọi http_request "
-                    "với send_held = true để xác nhận tất cả các thao tác này.\n\n")
-    return ToolResult(skipped + done["text"], done["ok"])
+        state.held, state.held_reason = list(waiting.values()), reason
+        for idx, (key, status) in enumerate(state.writes.items(), 1):
+            if key in seen:
+                notes.append(f"W{idx}: {status}, {key[:100]}")
+        if waiting:
+            skipped += (
+                f"{len(waiting)}/{len(writes)} thao tác CHƯA LƯU, kiểm trang xác nhận trước khi dùng send_held.\n"
+            )
+        if notes:
+            skipped += "\n".join(notes) + "\nChưa xác minh lưu. Dùng verify để đọc lại, không POST lại.\n"
+    return ToolResult(skipped + done.get("text", ""), ok)
+
+
+async def read_back(box, state, checks):
+    """Evidence must be from a subsequent, fresh GET, scoped to one record."""
+    keys = list(state.writes)
+    if not isinstance(checks, list) or len(checks) > 60:
+        return ToolResult("verify cần danh sách tối đa 60 mục.", False)
+    targets = []
+    for c in checks:
+        if not all(isinstance(c.get(k), str) and c[k].strip() for k in ("write", "url", "entity", "expected")):
+            return ToolResult("Thiếu write, url, entity hoặc expected.", False)
+        if not re.fullmatch(r"W[1-9]\d*", c["write"]) or int(c["write"][1:]) > len(keys):
+            return ToolResult("Không có mã thao tác đó.", False)
+        key = keys[int(c["write"][1:]) - 1]
+        if not contains(key, c["entity"]) or c["entity"] == c["expected"]:
+            return ToolResult("Mã đối tượng phải có trong yêu cầu ghi, khác trạng thái.", False)
+        targets.append(key)
+    urls = list(dict.fromkeys(c["url"] for c in checks))
+    done = await box.helper(
+        "http",
+        {"requests": [{"method": "GET", "url": url} for url in urls], "read_back": True, "max_chars": 5000},
+        min(120, 30 * len(urls)),
+    )
+    pages = dict(zip(urls, done.get("results", [])))
+    notes, ok = [], True
+    for key, c in zip(targets, checks):
+        result = pages.get(c["url"], {})
+        matches = [row for row in result.get("rows", []) if contains(row, c["entity"])]
+        if (
+            result.get("status") == 200
+            and len(matches) == 1
+            and not result.get("truncated")
+            and any(v.strip() == c["entity"] for v in matches[0].split("|"))
+            and any(v.strip() == c["expected"] for v in matches[0].split("|"))
+        ):
+            state.writes[key] = "verified"
+            state.ledger.append(f"{c['write']} GET {c['url']} -> {matches[0]}")
+            notes.append(f"{c['write']} khớp: {matches[0][:350]}")
+        else:
+            ok = False
+            notes.append(f"{c['write']} chưa xác minh được, xem chi tiết.")
+    return ToolResult("\n".join(notes) + "\n" + done.get("text", ""), ok)
+
+
+def contains(text, entity):
+    return bool(re.search(r"(?<![\w-])" + re.escape(entity) + r"(?![\w-])", text))

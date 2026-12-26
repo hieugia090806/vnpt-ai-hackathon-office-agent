@@ -2,6 +2,12 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import math
+from collections import Counter
+from email.utils import parsedate_to_datetime
+from urllib.parse import urlsplit
+
 import json
 import random
 import re
@@ -12,6 +18,7 @@ import httpx
 import openai
 from openai import AsyncOpenAI
 
+from .conversation import size
 from .config import Clock, Config
 
 RETRYABLE = (openai.RateLimitError, openai.InternalServerError, openai.APIConnectionError)     # includes timeouts
@@ -24,13 +31,49 @@ class Pace:
 
     def __init__(self):
         self.closed_until = 0.0
+        self.minute = -1
+        self.requests = self.tokens = 0
 
-    def hit(self) -> None:
+    def reserve(self, cost, config):
+        """Synchronous check + debit is atomic across tasks on this event loop."""
         now = time.time()
-        self.closed_until = max(self.closed_until, now - now % 60 + 60 + random.uniform(0.3, 2.0))
+        minute = int(now // 60)
+        if minute != self.minute:
+            self.minute, self.requests, self.tokens = minute, 0, 0
+        if delay := self.wait():
+            return delay
+        if cost > config.tpm:
+            raise ContextTooLong("Prompt exceeds local token budget")
+        if self.requests and (self.requests >= config.rpm or self.tokens + cost > config.tpm):
+            return (minute + 1) * 60 - now + .3
+        self.requests += 1
+        self.tokens += cost
+        return 0
+
+    def settle(self, minute, reserved, actual):
+        if self.minute == minute and actual:
+            self.tokens += actual - reserved
+
+    def hit(self, retry_after=None) -> None:
+        now = time.time()
+        delay = retry_seconds(retry_after)
+        self.closed_until = max(self.closed_until, now + (delay if delay is not None else 60 - now % 60) + random.uniform(.3, 2))
 
     def wait(self) -> float:
         return max(0.0, self.closed_until - time.time())
+
+
+def retry_seconds(value):
+    if value is None:
+        return None
+    try:
+        delay = float(value)
+    except (TypeError, ValueError):
+        try:
+            delay = parsedate_to_datetime(str(value)).timestamp() - time.time()
+        except (ValueError, TypeError, OverflowError):
+            return None
+    return max(0, delay) if math.isfinite(delay) else None
 
 
 PACE = Pace()       # one per process on purpose: the quota belongs to the key, not to a task
@@ -66,6 +109,7 @@ class Reply:
     seconds: float
     raw_calls: list[dict] = field(default_factory=list)
     waited: float = 0.0
+    discarded: bool = False
 
     def as_message(self) -> dict:
         message = {"role": "assistant", "content": self.content or None}
@@ -142,6 +186,8 @@ class Assembled:
             for piece in getattr(delta, "tool_calls", None) or []:
                 call = self.calls.setdefault(piece.index, {"id": "", "name": "", "arguments": ""})
                 call["id"] = call["id"] or piece.id or ""
+                if not piece.function:
+                    continue
                 call["name"] = call["name"] or piece.function.name or ""
                 call["arguments"] += piece.function.arguments or ""
 
@@ -149,7 +195,17 @@ class Assembled:
 class LLM:
     def __init__(self, *, base_url: str, api_key: str, models: list[str], config: Config, clock: Clock, logger, client=None):
         self.config, self.clock, self.logger = config, clock, logger
+        self.stats = Counter()
+        if client is None:
+            parsed = urlsplit(base_url)
+            if (parsed.scheme, parsed.netloc, parsed.path.rstrip("/")) != ("https", "api.genai.vnpt.vn", "/llm/v1") or parsed.query or parsed.fragment:
+                raise ValueError("Expected the VNPT competition gateway")
+            if not models or any(not re.fullmatch("vnptai-hackathon-2026/v-(swift|flash|pro)", name) for name in models):
+                raise ValueError("Expected VNPT competition model IDs")
         self.models = pick_models(models)
+        for role, model in self.models.items():
+            if client is None and not model.endswith("v-" + role):
+                raise ValueError("Set VNPTAI_MODELS to all three approved model IDs")
         # Retries are handled here so that they can see the clock and change model.
         self.client = client or AsyncOpenAI(base_url=base_url, api_key=api_key, max_retries=0)
 
@@ -184,17 +240,24 @@ class LLM:
                 body["tools"] = tools
                 if tool_choice:
                     body["tool_choice"] = tool_choice
-            if (pause := PACE.wait()) > 0:
+            weight = self.config.pro_weight if "pro" in body["model"] else 1
+            cost = math.ceil((size(messages) + len(json.dumps(tools or [], ensure_ascii=False)) // 3
+                              + min(1000, body["max_tokens"])) * weight)
+            while (pause := PACE.reserve(cost, self.config)) > 0:
                 if pause > self.clock.left() - 20:
                     raise OutOfTime
-                await asyncio.sleep(pause + random.uniform(0, 1.5))
+                self.stats["wait_ms"] += round(pause * 1000)
+                await asyncio.sleep(pause)
+                if self.clock.left() < 8:
+                    raise OutOfTime
             started = time.monotonic()
             try:
-                response = await self.answer(messages, body, self.config.stall_timeout if failures or pictures else self.config.first_word_timeout)
+                response = await self.answer(messages, body, self.config.stall_timeout if failures or pictures else self.config.first_word_timeout,
+                                             cost, weight, on_reply, effort, tools)
             except openai.RateLimitError as e:
                 limited += 1
-                PACE.hit()
-                self.logger.warning("gateway: hết lượt gọi trong phút này, lần %d: %s", limited, str(e)[:300])
+                PACE.hit(e.response.headers.get("retry-after"))
+                self.logger.warning("gateway: hết lượt gọi trong phút này, lần %d", limited)
                 if limited >= 8 or self.clock.left() < PACE.wait() + 30:
                     raise
                 continue
@@ -204,10 +267,15 @@ class LLM:
                 self.logger.warning("gateway: %s, lần %d", type(e).__name__, failures)
                 if failures >= 8 or self.clock.left() < wait + 30:
                     raise
+                if failures >= 4:
+                    wait = max(wait, 8.0)
+                    self.stats["cooldowns"] += 1
+                if wait + 10 > self.clock.left():
+                    raise
                 await asyncio.sleep(wait)
-                if isinstance(e, openai.APITimeoutError) and time.monotonic() - started > 0.6 * self.config.call_timeout:
+                if not think_only and isinstance(e, openai.APITimeoutError) and time.monotonic() - started > 0.6 * self.config.call_timeout:
                     effort = "off" if effort in ("off", "low") else "low"      # it was thinking, not stuck: the same again would take as long
-                if failures >= 2:      # one stall is usually chance, so the same model gets a second try
+                if failures >= 2 and not think_only:      # one stall is usually chance, so the same model gets a second try
                     role = {"pro": "swift", "swift": "pro", "flash": "swift"}[role]
                     effort = "off" if isinstance(e, openai.APITimeoutError) else effort
                 continue
@@ -215,6 +283,8 @@ class LLM:
                 text = str(e).lower()
                 if any(hint in text for hint in CONTEXT_HINTS) and "virtual key" not in text:
                     raise ContextTooLong(str(e)) from e
+                if think_only:
+                    raise
                 if effort != "off" or tool_choice:      # an unsupported switch: ask again in the plainest form
                     effort, tool_choice = "off", None
                     continue
@@ -228,15 +298,33 @@ class LLM:
                 continue
             return reply
 
-    async def answer(self, messages: list[dict], body: dict, first_word: float) -> Assembled:
+    async def answer(self, messages: list[dict], body: dict, first_word: float, cost, weight, on_reply, effort, tools) -> Assembled:
         """One answer. Most begin within 9 seconds and a few hang for half a minute, so after a while of silence the same question
         is asked a second time and whichever begins first is kept."""
         attempts: list[asyncio.Task] = []
         answers: list[Assembled] = []
 
+        selected = None
+        started = time.monotonic()
+
+        async def dispatch(answer, minute):
+            self.stats["issued"] += 1
+            self.stats["issued_" + body["model"].split("/")[-1]] += 1
+            try:
+                return await self.collect(messages, body, first_word, answer)
+            except (asyncio.CancelledError, Exception) as exc:
+                self.stats[type(exc).__name__] += 1
+                raise
+            finally:
+                if answer.usage:
+                    used = (answer.usage.prompt_tokens or 0) + (answer.usage.completion_tokens or 0)
+                    PACE.settle(minute, cost, math.ceil(used * weight))
+                else:
+                    self.stats["unknown_usage"] += 1
+
         def ask() -> None:
             answers.append(Assembled())
-            attempts.append(asyncio.create_task(self.collect(messages, body, first_word, answers[-1])))
+            attempts.append(asyncio.create_task(dispatch(answers[-1], PACE.minute)))
 
         async def begun() -> asyncio.Task | None:
             """The attempt that answers first; None when all failed."""
@@ -251,12 +339,23 @@ class LLM:
         try:
             ask()
             try:
-                winner = await asyncio.wait_for(begun(), self.config.hedge_after)
+                if not self.config.hedge_after or cost > self.config.hedge_max_tokens:
+                    winner = await begun()
+                else:
+                    winner = await asyncio.wait_for(begun(), self.config.hedge_after)
             except TimeoutError:
-                ask()
+                if (not attempts[0].done() and not answers[0].waited and self.clock.left() >= 25
+                        and not PACE.reserve(cost, self.config)):
+                    self.stats["hedges"] += 1
+                    ask()
                 winner = await begun()
             try:
-                return await (winner or attempts[0])
+                chosen = winner or attempts[0]
+                for task in attempts:
+                    if task is not chosen:
+                        task.cancel()
+                selected = await chosen
+                return selected
             except openai.APITimeoutError as e:
                 e.asked = 1 if winner else len(attempts)
                 raise
@@ -264,15 +363,24 @@ class LLM:
             for task in attempts:
                 task.cancel()
             await asyncio.wait(attempts, timeout=2)
-            for task in attempts:       # read, so that asyncio does not report it as never looked at
+            for task, answer in zip(attempts, answers):
                 if task.done() and not task.cancelled():
-                    task.exception()
+                    error = task.exception()
+                    if isinstance(error, openai.RateLimitError) and selected:
+                        PACE.hit(error.response.headers.get("retry-after"))
+                if answer is not selected and answer.id and on_reply:
+                    partial = self.parse(answer, effort, time.monotonic()-started, tools)
+                    partial.discarded = True
+                    on_reply(partial)
 
     async def collect(self, messages: list[dict], body: dict, first_word: float, answer: Assembled) -> Assembled:
         """Read a streamed answer. Streaming shows early that a request is stuck in the gateway's queue, which happens
         now and then and would otherwise cost the whole call timeout."""
         silent = httpx.Request("POST", "http://gateway")
-        room = max(5.0, min(self.config.call_timeout, self.clock.left() - 3))
+        room = min(self.config.call_timeout, self.clock.left() - 3)
+        if room <= 0:
+            raise OutOfTime
+        stream = None
         try:
             loop = asyncio.get_running_loop()
             begin = loop.time()
@@ -287,16 +395,19 @@ class LLM:
             raise openai.APITimeoutError(silent) from e
         except httpx.HTTPError as e:        # the connection broke in the middle of an answer
             raise openai.APIConnectionError(request=silent) from e
+        finally:
+            close = getattr(stream, "close", None) or getattr(stream, "aclose", None)
+            if close:
+                with contextlib.suppress(Exception):
+                    await asyncio.wait_for(close(), timeout=1)
         if not answer.finish_reason:
             raise openai.APIConnectionError(message="câu trả lời bị ngắt giữa chừng", request=silent)
         return answer
 
     def wait_before_retry(self, error: Exception, failures: int) -> float:
         header = getattr(getattr(error, "response", None), "headers", {}).get("retry-after")
-        try:
-            return min(30.0, float(header))
-        except (TypeError, ValueError):
-            return min(20.0, 2.0 ** failures) * random.uniform(0.8, 1.2)
+        delay = retry_seconds(header)
+        return delay if delay is not None else min(20.0, 2.0 ** failures) * random.uniform(0.8, 1.2)
 
     def parse(self, response: Assembled, effort: str, seconds: float, tools: list[dict] | None) -> Reply:
         content, reasoning = response.content, response.reasoning

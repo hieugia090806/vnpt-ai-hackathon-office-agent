@@ -18,6 +18,11 @@ class Config:
     first_word_timeout: float = 18  # silence before the first attempt at an answer begins; most start within 5 s
     stall_timeout: float = 25       # silence before or inside an answer; the gateway sometimes hangs, then another model is asked
 
+    rpm: int = 18                  # local scheduling estimates, not contractual gateway limits
+    tpm: int = 180_000
+    pro_weight: float = 1.6
+    hedge_max_tokens: int = 16_000
+    extras: int = 0                # never probe PyPI unless explicitly enabled
     hedge_after: float = 10         # silence before the same question is asked a second time; 97 in 100 answers have begun by then
 
     max_steps: int = 120            # only a guard against an endless loop: the clock and the token cap end a run
@@ -62,6 +67,12 @@ class Config:
     tool_output_chars: int = 7000
     command_timeout: int = 90
 
+    def __post_init__(self):
+        if min(self.rpm, self.tpm, self.pro_weight, self.call_timeout) <= 0:
+            raise ValueError("Positive scheduling limits required")
+        if self.model_review != "pro" or self.reasoning_review == "off":
+            raise ValueError("Review requires V Pro with reasoning")
+
     @classmethod
     def from_kwargs(cls, kwargs: dict) -> "Config":
         values = {}
@@ -85,4 +96,4 @@ class Clock:
 
     def left(self) -> float:
         """Seconds until the loop has to stop."""
-        return self.config.hard_deadline - self.elapsed
+        return min(545, self.config.hard_deadline, self.config.return_by) - self.elapsed

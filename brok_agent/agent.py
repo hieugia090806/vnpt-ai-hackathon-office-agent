@@ -7,6 +7,8 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import contextlib
+from collections import Counter
 from pathlib import Path
 
 import openai
@@ -71,6 +73,8 @@ class BrokAgent(BaseAgent):
         code, out = await box.exec(f"{pip} --no-index --no-deps {' '.join(wheels)} 2>&1 | tail -3; python3 -c 'import openpyxl'", 60)
         if code != 0:
             self.logger.error("KHÔNG CÓ openpyxl, bài Excel sẽ dễ sai: %s", out[-300:])
+        if not self.config.extras:
+            return
         code, out = await box.exec(f"timeout 6 python3 -c '{PROBE}' 2>/dev/null && {{ timeout 70 {pip} --retries 0 --timeout 10 "
                                    f"--only-binary :all: {EXTRAS} 2>&1 | tail -3; }}; python3 -c 'import pandas, docx, pdfplumber'", 90)
         if code != 0:
@@ -91,9 +95,13 @@ class BrokAgent(BaseAgent):
         finally:
             context.n_input_tokens, context.n_output_tokens = log.prompt_tokens, log.completion_tokens
             context.metadata = {"kind": run.state.kind, "steps": len(log.steps), "seconds": round(clock.elapsed), "ended": run.ended,
-                                "tokens_by_model": log.by_model}
+                                "tokens_by_model": log.by_model, "review": run.state.review,
+                                "requirements": {k:v.status for k,v in run.state.memory.items.items()},
+                                "writes": dict(Counter(run.state.writes.values())), "held": len(run.state.held),
+                                "gateway": dict(llm.stats)}
             log.save()
-            await asyncio.wait({asyncio.create_task(llm.close())}, timeout=5)
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(llm.close(), timeout=5)
 
 
 class Run:
@@ -102,6 +110,9 @@ class Run:
     def __init__(self, instruction: str, box: Container, llm: LLM, config: Config, clock: Clock, log: Trajectory, logger):
         self.instruction, self.box, self.llm, self.config, self.clock, self.log, self.logger = instruction, box, llm, config, clock, log, logger
         self.state = State(config)
+        self.box.clock = self.clock
+        self.latency = 12.0
+        self.checkpoint = None
         self.ended = "chưa xong"
         self.outputs: list[str] = []
         self.corrections = 0
@@ -114,7 +125,7 @@ class Run:
         work = asyncio.create_task(self.work())
         try:
             # Not asyncio.timeout: a cancelled command or connection can take minutes to give up, and then run() would return too late.
-            done, _ = await asyncio.wait({work}, timeout=max(1.0, self.config.return_by - self.clock.elapsed))
+            done, _ = await asyncio.wait({work}, timeout=max(0, self.clock.left()))
             if not done:
                 raise TimeoutError
             await work
@@ -123,16 +134,25 @@ class Run:
         except openai.APIError as e:
             # Surface it under its own class so that the kit can rerun the task, unless only the last touches were missing.
             self.ended = f"lỗi gateway {type(e).__name__}"
-            acted = self.state.kind == "files" or self.state.ledger      # a report alone is not the work when the task is in an app
+            acted = self.state.kind == "files" or (bool(self.state.writes) and set(self.state.writes.values()) == {"verified"} and not self.state.held)
             if self.clock.elapsed < self.config.soft_deadline or not self.outputs or not acted:
                 raise
-            if (await checker.check_files(self.box, self.outputs)).problems:
+            try:
+                found = await checker.check_files(self.box, self.outputs)
+            except OutOfTime:
+                raise e
+            if found.problems or not found.available or found.unchecked:
                 raise
         except asyncio.CancelledError:
             self.ended = "bị ngắt"
             raise
         finally:
+            self.box.stopped = True
             work.cancel()
+            if not work.done():
+                await asyncio.wait({work}, timeout=3)
+            if work.done() and not work.cancelled():
+                work.exception()
 
     def recorder(self, purpose: str):
         return lambda reply: self.log.reply(reply, purpose)
@@ -140,10 +160,14 @@ class Run:
     async def work(self) -> None:
         self.seen = await planner.look(self.box, self.instruction, self.llm, self.recorder("transcribe"))
         self.state.kind = kind = self.seen.kind
+        self.state.origin = self.seen.origin
         self.last_images = self.seen.images
         self.plan = await planner.make_plan(self.llm, self.instruction, self.seen, self.recorder("plan"))
         self.outputs = planner.expected_outputs(self.instruction)
+        self.state.memory.start(self.instruction, self.plan, self.outputs)
+        self.state.memory.record("look", self.seen.text)
         first = f"# Đề bài\n{self.instruction}\n\n# Kế hoạch\n{self.plan.text()}\n\n# Xem trước máy làm việc\n{self.seen.text}"
+        first += "\n# Mã yêu cầu cho finish\n" + self.state.memory.outline()
         self.talk = Conversation(f"{load('system')}\n\n{load(kind)}",
                                  image_message(first, self.seen.images) if self.seen.images else {"role": "user", "content": first},
                                  keep_turns=self.config.keep_turns, keep_images=1 if kind == "screen" else self.config.keep_images)
@@ -167,6 +191,10 @@ class Run:
         """One model call and the tools it asks for. True when the run is over."""
         self.warn_when_late()
         reply, record = await self.ask()
+        self.state.last_model = reply.model
+        self.latency = .7 * self.latency + .3 * min(60, reply.seconds)
+        if self.state.gate_pending and reply.model.endswith("v-pro") and reply.effort != "off" and reply.finish_reason != "length":
+            self.state.gate_pending = False
         if reply.finish_reason == "length":
             # Cut off, mostly because the model fell into a loop. Its text would only feed the loop, so it is not kept.
             self.logger.warning("câu trả lời bị cắt ở %s token, hỏi lại bằng mô hình mạnh hơn", reply.completion_tokens)
@@ -178,28 +206,41 @@ class Run:
         self.talk.add_reply(reply.as_message())
         if reply.content:
             self.state.facts.append(reply.content[:1500])
+            self.state.memory.record("claim", reply.content)
         if not reply.tool_calls:
             self.nudged = True
             self.talk.add({"role": "user", "content": "Hãy gọi công cụ để làm tiếp, hoặc gọi finish nếu mọi yêu cầu đã xong."})
             return False
         self.nudged = False
-        summary, images = None, []
+        summary, images, all_ok = None, [], True
         for n, call in enumerate(reply.tool_calls):
-            if summary is not None:
+            if self.clock.left() < 5:
+                raise OutOfTime
+            if call.name == "gui" and any(prev.name == "gui" for prev in reply.tool_calls[:n]):
+                result = ToolResult("Chờ ảnh mới trước khi gọi gui tiếp.", ok=False)
+            elif self.state.gate_pending and call.name in ("http_request", "gui") and n:
+                result = ToolResult("Dừng để rà soát, chưa chạy.", ok=False)
+            elif summary is not None:
                 result = ToolResult("Bỏ qua vì finish đã được gọi trước.", ok=False)
             elif call.name == "finish" and n > 0 and not all_ok:
                 result = ToolResult("Chưa kết thúc: một công cụ gọi cùng lượt bị lỗi. Hãy xử lý rồi gọi finish lại.", ok=False)
             else:
                 result = await self.use(call)
+            if call.name not in ("recall", "finish"):
+                self.state.memory.record(call.name if result.ok else "error", result.text)
+            if call.name == "gui" and call.arguments.get("note"):
+                self.state.memory.record("claim", str(call.arguments["note"]))
             if call.name == "gui" and self.going_round(call):
                 result.text += LOOP
             result.text += self.staring(call) if n == 0 else ""
-            all_ok = result.ok and (n == 0 or all_ok)
+            all_ok = result.ok and all_ok
             if result.done:
+                self.state.memory.cite(call.arguments.get("evidence"))
                 summary = result.text
                 result.text = "Đã nhận, đang kiểm tra kết quả."
             warning = self.repeat_warning(call, result)      # may empty the text of a repeated call
             text = result.text + warning
+            record["extra"].setdefault("tools", []).append({"name":call.name,"ok":result.ok,"parse_error":bool(call.error)})
             self.log.observe(record, call.id, text + (f"\n[{len(result.images)} ảnh]" if result.images else ""))
             self.talk.add({"role": "tool", "tool_call_id": call.id, "content": text})
             images += result.images
@@ -217,13 +258,19 @@ class Run:
         role, effort = getattr(config, f"model_{kind}"), getattr(config, f"reasoning_{kind}")
         if kind != "files" and not self.state.gate_shown and not self.warned:       # the gate stops the first write and hands over to Pro
             role, effort = getattr(config, f"look_{kind}"), config.reasoning_look
-        if self.state.decide_next:
+        if self.state.decide_next or self.state.gate_pending:
             role, effort = "pro", config.reasoning_decide
             self.state.decide_next = False
         # Forcing a tool call and reasoning do not mix well, so reasoning is off when a call is required.
-        choice = "required" if self.nudged else None
+        choice = "required" if self.nudged and not self.state.gate_pending else None
         for attempt in range(3):
+            memory = self.state.memory
+            self.talk.evidence = ""
             await self.talk.compact(self.summarise, config.compact_at, force=attempt > 0)
+            if self.talk.notes or self.state.writes or self.state.held or self.state.invalid_urls:
+                self.talk.evidence = (f"Trạng thái ghi {dict(Counter(self.state.writes.values()))}, đang giữ {len(self.state.held)}. "
+                                      f"Trang lỗi {sorted(self.state.invalid_urls)[:6]}. Dùng recall để tìm nguyên văn.\n"
+                                      + memory.outline()[:2000] + "\n" + memory.recall(limit=1200))
             try:
                 reply = await self.llm.call(self.talk.messages(), role=role, effort="off" if choice else effort, tools=self.tools,
                                             tool_choice=choice, on_reply=keep)
@@ -239,20 +286,29 @@ class Run:
 
     def warn_when_late(self) -> None:
         used = self.log.prompt_tokens + self.log.completion_tokens
-        late = self.clock.elapsed > self.config.soft_deadline or used > self.config.token_cap(self.state.kind)
+        pending = len(self.state.held) + sum(v != "verified" for v in self.state.writes.values())
+        missing = sum(v.status != "verified" for k,v in self.state.memory.items.items() if k.startswith("F"))
+        reserve = 15 + min(5, 1 + pending + missing) * min(30, self.latency)
+        late = (self.clock.elapsed >= self.config.soft_deadline or self.clock.left() < reserve
+                or used + self.config.max_tokens >= self.config.token_cap(self.state.kind))
         if late and not self.warned:
             self.warned = True
-            self.state.gate_shown = True        # no time left for a review of the decisions
             act = "" if self.state.kind == "files" else ("Quyết định nào đã chắc mà CHƯA thực hiện trên phần mềm (duyệt, từ chối, lưu, gửi) thì thực hiện ngay, "
                                                          "làm trước khi ghi báo cáo. ")
             self.talk.add({"role": "user", "content": f"SẮP HẾT GIỜ (còn khoảng {int(max(0, self.clock.left()))} giây). Không tìm hiểu thêm. {act}Ghi ngay kết quả tốt nhất "
                            f"đang có vào {', '.join(self.outputs) or 'phần mềm'} rồi gọi finish."})
 
     async def use(self, call) -> ToolResult:
+        if self.checkpoint and call.name in ("http_request", "gui"):
+            return ToolResult("Đang rà tệp. Không lặp lại giao dịch đã gửi.", False)
         if self.state.stares >= 14 and call.name in ("view_image", "read_images"):
             self.state.stares = 9       # one other step, and pictures are open again for a while
             return ToolResult(ENOUGH, ok=False)
-        return await run_tool(call, self.box, self.state, self.llm, self.recorder("read_images"))
+        before = self.state.gate_shown
+        result = await run_tool(call, self.box, self.state, self.llm, self.recorder(call.name))
+        if not before and self.state.gate_shown:
+            self.state.gate_pending = True
+        return result
 
     def staring(self, call) -> str:
         """Steps in a row that only enlarge pictures. One receipt was cut up 45 times for a word that stayed unclear, although the
@@ -299,7 +355,26 @@ class Run:
     async def finished(self, summary: str) -> bool:
         """Step 4. Files are checked by code every time; the reviewer is asked while there is time to act on its answer."""
         found = await checker.check_files(self.box, self.outputs, self.instruction)
-        issues, source = found.problems, "Kiểm tra bằng mã"
+        if self.checkpoint and (found.problems or not found.available or found.unchecked):
+            restored = await self.box.helper("restore", {"folder": self.checkpoint}, 15)
+            if restored.get("ok"):
+                self.checkpoint = None
+                self.state.review = "inconclusive"
+                found = await checker.check_files(self.box, self.outputs, self.instruction)
+                self.log.note("system", "Đã phục hồi bản trước vì sửa lỗi làm hỏng cấu trúc.")
+        self.state.memory.checked(found)
+        self.state.memory.record("check", found.evidence)
+        issues, source = found.problems.copy(), "Kiểm tra bằng mã"
+        if not found.available or found.unchecked:
+            issues.append("Chưa xác minh được: " + (", ".join(found.unchecked) or found.evidence[:300]))
+        unresolved = [s for s in self.state.writes.values() if s != "verified"]
+        if unresolved and self.state.kind == "screen" and not self.asked_to_act and self.clock.left() > 35:
+            self.asked_to_act = True
+            self.talk.add({"role":"user","content":"Kiểm tra trạng thái từng mã trên ảnh hoặc danh sách sau ghi. Không bấm lại. Gọi finish kèm bằng chứng, ghi rõ mã chưa chắc."})
+            return False
+        if (unresolved and self.state.kind == "web") or self.state.held:
+            issues.append(f"Còn {len(unresolved)} thao tác chưa xác minh và {len(self.state.held)} đang giữ. "
+                          "Đọc lại bản ghi trên phần mềm, không gửi lại khi chưa rõ kết quả.")
         if self.state.kind == "screen" and not self.state.ledger and not self.asked_to_act and self.clock.left() > 30:
             self.asked_to_act = True
             self.talk.add({"role": "user", "content": "Chưa kết thúc: chưa có lần gọi gui nào đặt commits là true, tức là chưa bấm duyệt, từ chối, lưu hay gửi trên phần mềm. "
@@ -313,7 +388,7 @@ class Run:
                            "Nếu đề cần thì gọi http_request với send_held = true rồi đọc lại trạng thái; nếu bạn cố ý bỏ thì gọi finish lại."})
             return False
         can_correct = self.corrections < self.config.max_corrections and self.clock.elapsed < self.config.soft_deadline and not self.warned
-        if not issues and can_correct and self.corrections == 0 and self.clock.elapsed < self.config.review_deadline:
+        if not issues and can_correct and self.corrections == 0 and self.clock.elapsed < self.config.review_deadline and self.clock.left() > self.config.review_timeout + self.latency + 12:
             images = self.last_images if self.state.kind == "screen" else []
             try:
                 async with asyncio.timeout(self.config.review_timeout):
@@ -324,10 +399,16 @@ class Run:
             source = "Người kiểm tra độc lập (có thể nhầm)"
         odd = found.odd if can_correct and self.corrections == 0 else []
         # A missing file is worth one more try even when late.
-        if odd or issues and (can_correct or (found.problems and self.clock.left() > 60 and self.corrections <= self.config.max_corrections)):
+        if odd or issues and (can_correct or (found.problems and self.clock.left() > 60 and self.corrections < self.config.max_corrections)):
             self.corrections += 1
             self.state.decide_next = can_correct and bool(issues)
             odd = "Khác với mẫu của đề, cần sửa:\n" + "\n".join(f"- {o}" for o in odd) + "\n\n" if odd else ""
+            if self.state.review == "objection" and self.outputs and not self.checkpoint:
+                saved = await self.box.helper("checkpoint", {"outputs": self.outputs}, 15)
+                if not saved.get("ok"):
+                    self.ended = "giữ kết quả, chưa xác minh"
+                    return True
+                self.checkpoint = saved["folder"]
             if not issues:
                 self.talk.add({"role": "user", "content": odd + "Sửa xong thì gọi finish, không cần kiểm lại phần khác."})
                 return False
@@ -336,6 +417,16 @@ class Run:
                            "Tài liệu gốc là đề, quy chế, dữ liệu, trang phần mềm; bản kế hoạch chỉ là phỏng đoán lúc chưa đọc hết. Số bạn đã đọc trực tiếp từ nguồn thì đúng hơn số trong kế hoạch hay trong lời người kiểm tra. "
                            "Không gửi lại thao tác đã gửi. Sau đó gọi finish."})
             return False
-        self.ended = "xong" if not issues else "xong, còn điểm chưa đạt"
+        if not issues and self.state.review == "pass":
+            for key, item in self.state.memory.items.items():
+                if key.startswith("R") and item.evidence:
+                    item.uncertainty = "Đã soát bằng mô hình, chưa có điểm chấm"
+        self.ended = "xong" if not issues else "còn điểm chưa đạt"
+        if not issues and self.state.review == "skipped":
+            self.ended = "đã kiểm cấu trúc, chưa soát nội dung"
+        if unresolved and self.state.kind == "screen" and not issues:
+            self.ended = "đã thao tác, chưa xác minh độc lập"
+        elif not issues and self.state.review in ("inconclusive", "unsupported", "objection"):
+            self.ended = "đã kiểm cấu trúc, chưa xác minh nội dung"
         self.log.note("system", f"Kết thúc: {self.ended}. {'; '.join(issues)[:1500]}")
         return True

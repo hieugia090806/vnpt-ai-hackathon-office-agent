@@ -1,7 +1,6 @@
 """gui: one tool for both kinds of screen (HTTP desktop and DISPLAY=:99)."""
 from __future__ import annotations
 
-import asyncio
 import json
 import re
 
@@ -11,6 +10,7 @@ from ..conversation import image_message
 from ..llm import LLM, ContextTooLong, OutOfTime, json_in
 from ..prompts import load
 from .base import Container, State, ToolResult
+from .images import joined
 
 GUI = {"name": "gui", "description": "Chạy lần lượt các thao tác trên màn hình rồi trả về ảnh chụp. Để actions rỗng nếu chỉ muốn chụp.",
        "parameters": {"type": "object", "required": ["note", "actions"], "properties": {
@@ -50,15 +50,17 @@ COMMITTING = re.compile(r"^\W*(?:không\s+|đồng ý\s+)?(duyệt|phê duyệt|
 
 
 MISSED = ("CHƯA CHẠY thao tác nào. Điểm {point} không nằm trên nút nào mà ở {what}. Trang có thể đã dài ra hoặc cuộn đi sau lần ghi trước, nên nút đã đổi chỗ. "
-          "Xem ảnh hiện tại dưới đây, nhắm lại TÂM nút rồi gọi lại; nếu chắc chắn điểm này đúng thì gọi lại y như cũ.")
+          "Xem ảnh hiện tại dưới đây, nhắm lại TÂM nút rồi gọi lại; không lặp lại tọa độ cũ.")
 
 
 async def under_the_points(box: Container, state: State, llm: LLM, on_reply, actions: list[dict], commits: bool = False) -> tuple[bool, str]:
     """Names what a harmless call is about to click, read on the screen as it is before the call. Points can be off by a whole
-    row, and a click that slips onto a committing button cannot be undone, so such a call is stopped. Any failure lets it through."""
+    row. Uncertain commit targets must wait for another observation."""
     # After an address is opened another page stands there, and what lies under the point now says nothing.
     here = next((n for n, a in enumerate(actions) if a.get("type") in ("goto", "back")), len(actions))
-    points = [(a["x"], a["y"]) for a in actions[:here] if "click" in str(a.get("type")) and isinstance(a.get("x"), (int, float)) and isinstance(a.get("y"), (int, float))]
+    points = [(a["x"], a["y"]) for a in actions[:here] if ("click" in str(a.get("type")) or a.get("type") == "fill") and isinstance(a.get("x"), (int, float)) and isinstance(a.get("y"), (int, float))]
+    if commits:
+        points = [(a["x"],a["y"]) for a in actions[:here] if a.get("type")=="click" and "x" in a and "y" in a]
     if commits:         # only the first click: what follows may land on a dialog that is not there yet
         points = points[:1]
         click = next((n for n, a in enumerate(actions) if "click" in str(a.get("type"))), 0)
@@ -74,23 +76,27 @@ async def under_the_points(box: Container, state: State, llm: LLM, on_reply, act
             reply = await llm.call([image_message(AIM, [images[i] for i in new])], role="swift", max_tokens=600, on_reply=on_reply)
             found = (json_in(reply.content) or {}).get("anh") or []
     except (openai.APIError, OutOfTime, ContextTooLong, KeyError, RuntimeError):
-        return False, ""
+        return True, "Chưa chạy: không xác định được vị trí bấm."
+    if not commits and (len(found) != len(new) or len(aim.get("digests", [])) != len(points)):
+        return True, "Chưa chạy: thiếu ảnh nhận diện. Chia nhỏ thao tác."
     if commits:
         what = found[0] if found and isinstance(found[0], dict) else {}
-        if not goes_on and what.get("loai") in ("trong", "o_nhap") and aim["digests"][0] not in state.warned_points:
-            state.warned_points.add(aim["digests"][0])
+        if not what and aim.get("digests") and aim["digests"][0] in state.seen_points:
+            what = state.seen_points[aim["digests"][0]]
+        if not what:
+            return True, "Chưa chạy, không đọc được nút ghi."
+        if not goes_on and what.get("loai") not in ("nut","lien_ket"):
             return True, MISSED.format(point=[round(v) for v in points[0]], what="chỗ trống" if what["loai"] == "trong" else f"ô nhập '{str(what.get('chu') or '')[:40]}'")
         return False, ""
     for i, what in zip(new, found):
         if isinstance(what, dict) and not state.gate_shown and what.get("loai") == "nut" and COMMITTING.search(str(what.get("chu"))):
             return True, GATED      # a decision, whatever the call says: it waits for the review like any other first write
-        if isinstance(what, dict) and what.get("loai") == "nut" and COMMITTING.search(str(what.get("chu"))) and aim["digests"][i] not in state.warned_points:
-            state.warned_points.add(aim["digests"][i])      # asked once: the same call again is meant
+        if isinstance(what, dict) and what.get("loai") == "nut" and COMMITTING.search(str(what.get("chu"))):
             return True, (f"CHƯA CHẠY thao tác nào. Điểm {[round(v) for v in points[i]]} đang nằm trên nút '{what['chu']}', bấm vào là ghi nhận ngay và thường không sửa được, "
                     "mà lần gọi này không đặt commits. Nếu định bấm ô hoặc hộp chọn khác thì xem lại ảnh dưới đây và nhắm lại; "
-                    "nếu đúng là muốn bấm nút này thì gọi lại với commits: true; nếu đây chỉ là menu hay liên kết để mở trang thì gọi lại y như cũ.")
+                    "nếu đúng là muốn bấm nút này thì gọi lại với commits: true; nếu là menu hãy dùng điều hướng khác.")
         if isinstance(what, dict):
-            state.seen_points[aim["digests"][i]] = str(what.get("chu") or "chỗ trống")[:60]
+            state.seen_points[aim["digests"][i]] = what
     named = [f"{[round(v) for v in point]} = {state.seen_points[d]!r}" for point, d in zip(points, aim.get("digests", [])) if d in state.seen_points]
     return False, f" Dưới điểm bấm (đọc trên màn hình trước khi chạy): {'; '.join(named)}." if named else ""
 
@@ -129,7 +135,7 @@ def pace_note(state: State, actions: list[dict]) -> str:
 
 
 FIRST_COMMIT = (" ĐÃ DỪNG sau ảnh đầu tiên: đây là lần bấm ghi đầu tiên của bài, {n} thao tác sau đó CHƯA chạy. Xem ảnh: nhiều phần mềm còn hỏi xác nhận thêm một bước, "
-                "chưa bấm xác nhận thì chưa ghi gì cả. Thấy đúng cách phần mềm phản hồi rồi thì các đối tượng sau gộp đủ bước (mở, điền, bấm, xác nhận, screenshot) vào một lần gọi.")
+                "chưa bấm xác nhận thì chưa ghi gì cả. Tách riêng từng lần bấm ghi.")
 
 
 def first_commit(steps: list[dict]) -> int:
@@ -139,7 +145,7 @@ def first_commit(steps: list[dict]) -> int:
     if click is None or not any(a.get("type") in ("goto", "click", "double_click") for a in steps[click + 1:]):
         return len(steps)
     shot = next((n for n in range(click + 1, len(steps)) if steps[n].get("type") == "screenshot"), None)
-    return shot + 1 if shot is not None else len(steps)
+    return shot + 1 if shot is not None and not any(s.get("type") == "goto" for s in steps[click+1:shot]) else click + 1
 
 
 READ = ("Các ảnh là những đoạn màn hình liên tiếp khi cuộn một hoặc vài trang phần mềm từ trên xuống. Trên cùng mỗi ảnh có dải vàng ghi số, ví dụ TRANG SO 07. "
@@ -156,18 +162,26 @@ async def written_out(box: Container, llm: LLM, on_reply, paths: list[str], cut:
     async def one(at: int) -> str:
         try:
             reply = await llm.call([image_message(READ, images[at:at + 6])], role=llm.config.model_read_page, max_tokens=8000, on_reply=on_reply)
-            return reply.content.strip()
+            ids = [int(n) for n in re.findall(r"^=+\s*(?:TRANG S[OỐ]\s*)?(\d{1,4})", reply.content, re.M)]
+            expected = list(range(at+1, min(at+6, len(images))+1))
+            incomplete = ids != expected or getattr(reply, "finish_reason", "stop") != "stop"
+            return ("[CHƯA đủ số ảnh hoặc sai thứ tự] " if incomplete else "") + reply.content.strip()
         except (openai.APIError, OutOfTime, ContextTooLong) as e:
             return f"[ảnh {at + 1} đến {min(at + 6, len(images))}: chưa đọc được ({type(e).__name__}), tự cuộn và chụp để xem]"
 
-    parts = await asyncio.gather(*(one(at) for at in range(0, len(images), 6)))
-    whole = "" if cut else "Đã đọc TRỌN từ đầu đến cuối, bên dưới không còn gì; không cuộn hay phóng to để đọc lại. "
+    parts = await joined(*(one(at) for at in range(0, len(images), 6)))
+    incomplete = cut or any("CHƯA" in p or "chưa đọc được" in p for p in parts)
+    whole = "CHƯA đủ, kiểm tra phần thiếu. " if incomplete else "Đã chép đủ các ảnh đã chụp. "
     return (f"\n\n### Chữ đọc được bằng read_page ({whole}Chữ này chép từ ảnh nét nên đáng tin hơn nhìn lại ảnh màn hình nhỏ. Hai ảnh kề nhau chồng lên nhau một đoạn, "
             "nên dòng cuối ảnh trước có thể lặp lại ở đầu ảnh sau. Con dấu, chữ ký thì xem bằng ảnh)\n" + "\n".join(parts))
 
 
 FIRST_REVIEW = (load("gate") + "\nFORM VỪA ĐIỀN VẪN CÒN TRÊN MÀN HÌNH nhưng chưa lưu, rời trang là mất. Nếu riêng đối tượng này đã chắc thì gọi lại y nguyên "
                 "lần vừa rồi NGAY để lưu nó, sau đó mới mở các đối tượng khác còn thiếu dữ kiện.")
+
+
+def without_capture(steps):
+    return json.dumps([a for a in steps if a.get("type") not in ("wait", "screenshot")], sort_keys=True)
 
 
 async def gui(box: Container, state: State, actions=None, note: str = "", zoom=None, commits: bool = False, llm: LLM | None = None,
@@ -179,9 +193,21 @@ async def gui(box: Container, state: State, actions=None, note: str = "", zoom=N
     actions = [a for a in actions if not (isinstance(a, dict) and a.get("type") == "commits")]
     if note:
         state.facts.append(note)
-    if commits and state.gate():
+    if commits and state.last_model and not state.last_model.endswith("v-pro"):
+        state.decide_next = True
+        return ToolResult("Chưa ghi. Cần Pro rà soát.", False)
+    if commits and (state.gate_pending or state.gate()):
         return ToolResult(FIRST_REVIEW, ok=False)
     steps = [with_xy(a) for a in actions if isinstance(a, dict)]
+    if commits and llm and (not note.strip() or len([a for a in steps if a.get("type") not in ("screenshot","wait")]) != 1
+                            or not any(a.get("type") == "click" and "x" in a and "y" in a for a in steps)):
+        return ToolResult("Tách riêng đúng một click ghi với note ghi rõ mã, quyết định và căn cứ. Điền, xem ảnh trước.", False)
+    if not commits and any(a.get("type") in ("goto","back","scroll","read_page") and
+                           any("x" in b and b["type"] not in ("read_page","scroll") for b in steps[i+1:])
+                           for i,a in enumerate(steps)):
+        return ToolResult("Màn hình sẽ đổi, cần xem ảnh mới trước khi bấm.", False)
+    if commits and state.frame and state.last_commit == (state.frame, without_capture(steps)):
+        return ToolResult("Không bấm lại trên cùng màn hình. Kiểm tra trạng thái đối tượng.", False)
     stop, under = await under_the_points(box, state, llm, on_reply, steps, commits) if llm else (False, "")
     if stop and under == GATED:
         state.gate()
@@ -189,11 +215,22 @@ async def gui(box: Container, state: State, actions=None, note: str = "", zoom=N
     if stop:
         now = await box.helper("gui", {"actions": [], "zoom": None, "scale": "permille"}, 60)
         return ToolResult(under, False, await box.images(now.get("images", [])))
-    if commits and not state.ledger and (allowed := first_commit(steps)) < len(steps):
+    if commits and (allowed := first_commit(steps)) < len(steps):
         under = FIRST_COMMIT.format(n=len(steps) - allowed)
         actions, steps = actions[:allowed], steps[:allowed]
-    done = await box.helper("gui", {"actions": steps, "zoom": zoom if zoom and len(zoom) == 4 else None, "scale": "permille"}, 150)
     if commits:
+        state.last_commit = (state.frame, without_capture(steps))
+    done = await box.helper("gui", {"actions": steps, "commits": commits, "zoom": zoom if zoom and len(zoom) == 4 else None, "scale": "permille"}, 150)
+    frame = done.get("signature")
+    if frame:
+        state.unchanged = state.unchanged + 1 if state.frame == frame else 0
+        state.frame = frame
+        if state.unchanged >= 2 and steps:
+            state.decide_next = True
+            under += " Màn hình không thay đổi. Kiểm tra tiêu điểm, hộp thoại hoặc đổi vùng cuộn, không lặp lại."
+    if commits and not done.get("stale"):
+        state.writes[f"G{len(state.writes)+1}"] = "attempted" if done["ok"] else "unknown"
+        under += " Chưa xác minh. Đọc ảnh sau thao tác và kiểm tra bản ghi trước khi tiếp tục."
         state.ledger.append(f"màn hình {json.dumps(actions, ensure_ascii=False)[:600]} | {note[:400]} -> {'đã bấm' if done['ok'] else 'có lỗi'}")
     tip = CLIPPED if any(a.get("type") in ("fill", "type") and len(str(a.get("text") or "")) >= 25 for a in steps) else ""
     tip += stuck_note(state, steps)

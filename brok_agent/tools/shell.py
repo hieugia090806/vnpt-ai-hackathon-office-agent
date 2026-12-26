@@ -41,9 +41,9 @@ async def _run(box: Container, state: State, inner: str, seconds) -> ToolResult:
 
 
 def _refuse(state: State, code: str) -> ToolResult | None:
-    if state.kind == "web" and writes_to_site(code):
+    if state.kind == "web" and (writes_to_site(code) or WRITES.search(code)):
         return ToolResult("Không chạy: gửi dữ liệu lên phần mềm chỉ được làm bằng http_request, để tránh gửi trùng. Script chỉ dùng để đọc.", ok=False)
-    if state.kind == "screen" and re.search(r"gui\.local|\.gui_token|\bxdotool\b|\bimport\s+-window", code):
+    if state.kind == "screen" and re.search(r"gui\.local|\.gui_token|\bxdotool\b|\bimport\s+-window|\b(?:curl|wget|requests|httpx|playwright|selenium|pyautogui|socket)\b|urllib\.request|brok\.(?:fetch|get|page|site|rows)\(", code, re.I):
         return ToolResult("Không chạy: mọi việc với màn hình chỉ làm bằng công cụ gui (point thang 0-1000), kể cả mở tài liệu có liên kết trên phần mềm. curl không vào được phần mềm.", ok=False)
     return None
 

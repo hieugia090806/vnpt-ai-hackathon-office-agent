@@ -55,7 +55,7 @@ class Conversation:
     def __init__(self, system: str, first: dict, *, keep_turns: int, keep_images: int):
         self.head = [{"role": "system", "content": system}, first]
         self.turns: list[list[dict]] = []       # an assistant message with everything that answers it
-        self.notes = ""
+        self.notes = self.evidence = ""
         self.keep_turns, self.keep_images = keep_turns, keep_images
 
     def add_reply(self, message: dict) -> None:
@@ -70,6 +70,8 @@ class Conversation:
 
     def messages(self) -> list[dict]:
         head = list(self.head)
+        if self.evidence:
+            head.append({"role": "user", "content": self.evidence})
         if self.notes:
             head.append({"role": "user", "content": f"Ghi chú về các bước đã làm (thay cho phần hội thoại đã rút gọn):\n{self.notes}"})
         return head + [m for turn in self.turns for m in turn]
@@ -79,7 +81,7 @@ class Conversation:
         holders = [(turn, i) for turn in self.turns for i, m in enumerate(turn) if has_image(m)]
         for turn, i in holders[:-self.keep_images]:
             turn[i] = without_images(turn[i])
-        if len(self.turns) > 2 and has_image(self.head[1]):
+        if (len(holders) >= self.keep_images or len(self.turns) > 2) and has_image(self.head[1]):
             self.head[1] = without_images(self.head[1])
 
     def forget_repeats(self, same) -> None:
