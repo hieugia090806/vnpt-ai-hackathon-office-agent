@@ -16,7 +16,7 @@ from harbor.agents.terminus_2.terminus_2 import Terminus2
 from . import __version__, checker, planner
 from .config import Clock, Config
 from .conversation import Conversation, image_message
-from .llm import LLM, ContextTooLong, OutOfTime, Reply
+from .llm import LLM, ContextTooLong, OutOfTime, Reply, parse_arguments
 from .prompts import load
 from .tools import run_tool, schemas
 from .tools.base import HELPER, HELPER_SOURCE, HOME, Container, State, ToolResult
@@ -27,8 +27,15 @@ PROBE = 'import socket; socket.create_connection(("pypi.org", 443), 4)'      # w
 LIBS = HELPER_SOURCE.parent / "libs"
 RETHINK = ("Đã làm nhiều bước mà chưa xong. Đọc lại đề, xem cách đang làm có đúng hướng không; nếu đang vướng thì chọn cách đơn giản hơn "
            "mà vẫn đúng đề. Phần nào đã đủ và đúng thì ghi kết quả rồi gọi finish.")
+LOOP = ("\n[ĐANG LẶP: bạn vừa gọi y hệt thao tác này nhiều lần mà việc không tiến thêm. KHÔNG gọi lại y như vậy nữa. Tả ngắn gọn điều đang thấy trên ảnh, "
+        "xem nó đã đúng từ trước chưa. Nếu đã đúng hoặc chỉ lệch rất nhỏ thì làm bước tiếp theo của đề; nếu chưa thì dùng cách khác hẳn "
+        "(nút khác, phím tắt, đường dẫn khác, xóa hết ô rồi fill lại một lần trọn vẹn).]")
 CUT_OFF = ("Câu trả lời vừa rồi quá dài nên bị cắt và không được thực hiện. Đừng liệt kê hay suy đoán dài dòng. "
            "Gọi ngay một công cụ; nếu là script thì viết ngắn, chia thành nhiều bước.")
+
+
+def without_note(arguments: dict) -> str:
+    return json.dumps({k: v for k, v in arguments.items() if k != "note"}, sort_keys=True, ensure_ascii=False, default=str)
 
 
 class BrokAgent(BaseAgent):
@@ -83,7 +90,7 @@ class BrokAgent(BaseAgent):
             context.metadata = {"kind": run.state.kind, "steps": len(log.steps), "seconds": round(clock.elapsed), "ended": run.ended,
                                 "tokens_by_model": log.by_model}
             log.save()
-            await llm.close()
+            await asyncio.wait({asyncio.create_task(llm.close())}, timeout=5)
 
 
 class Run:
@@ -101,9 +108,13 @@ class Run:
         self.last_call, self.same = None, 0
 
     async def go(self) -> None:
+        work = asyncio.create_task(self.work())
         try:
-            async with asyncio.timeout(self.config.return_by):
-                await self.work()
+            # Not asyncio.timeout: a cancelled command or connection can take minutes to give up, and then run() would return too late.
+            done, _ = await asyncio.wait({work}, timeout=max(1.0, self.config.return_by - self.clock.elapsed))
+            if not done:
+                raise TimeoutError
+            await work
         except (OutOfTime, TimeoutError):
             self.ended = "hết giờ"
         except openai.APIError as e:
@@ -117,6 +128,8 @@ class Run:
         except asyncio.CancelledError:
             self.ended = "bị ngắt"
             raise
+        finally:
+            work.cancel()
 
     def recorder(self, purpose: str):
         return lambda reply: self.log.reply(reply, purpose)
@@ -175,6 +188,8 @@ class Run:
                 result = ToolResult("Chưa kết thúc: một công cụ gọi cùng lượt bị lỗi. Hãy xử lý rồi gọi finish lại.", ok=False)
             else:
                 result = await run_tool(call, self.box, self.state, self.llm, self.recorder("read_images"))
+            if call.name == "gui" and self.going_round(call):
+                result.text += LOOP
             all_ok = result.ok and (n == 0 or all_ok)
             if result.done:
                 summary = result.text
@@ -196,6 +211,8 @@ class Run:
             record["step"] = self.log.reply(reply, "execute")
 
         role, effort = getattr(config, f"model_{kind}"), getattr(config, f"reasoning_{kind}")
+        if kind != "files" and not self.state.gate_shown and not self.warned:       # the gate stops the first write and hands over to Pro
+            role, effort = getattr(config, f"look_{kind}"), config.reasoning_look
         if self.state.decide_next:
             role, effort = "pro", config.reasoning_decide
             self.state.decide_next = False
@@ -226,6 +243,19 @@ class Run:
                                                          "làm trước khi ghi báo cáo. ")
             self.talk.add({"role": "user", "content": f"SẮP HẾT GIỜ (còn khoảng {int(max(0, self.clock.left()))} giây). Không tìm hiểu thêm. {act}Ghi ngay kết quả tốt nhất "
                            f"đang có vào {', '.join(self.outputs) or 'phần mềm'} rồi gọi finish."})
+
+    def going_round(self, call) -> bool:
+        """A screen call can be repeated for a good reason, mostly to scroll on; four in a row, or the same two by turns, are a loop.
+        Three public tasks ran out of steps that way."""
+        same = without_note(call.arguments)
+        self.state.calls = [*self.state.calls, same][-8:]
+        last = self.state.calls
+        if any(way in same for way in ('"scroll"', '"pagedown"', '"down"')) or not (last[-4:] == [same] * 4 or last[-6:] == last[-2:] * 3):
+            return False
+        self.state.calls = []
+        self.state.decide_next = True
+        self.talk.forget_repeats(lambda text: without_note(parse_arguments(text)[0]) == same)
+        return True
 
     def repeat_warning(self, call, result) -> str:
         same = (call.name, json.dumps(call.arguments, sort_keys=True, ensure_ascii=False, default=str), result.text)
@@ -265,16 +295,12 @@ class Run:
         can_correct = self.corrections < self.config.max_corrections and self.clock.elapsed < self.config.soft_deadline and not self.warned
         if not issues and can_correct and self.corrections == 0 and self.clock.elapsed < self.config.review_deadline:
             images = self.last_images if self.state.kind == "screen" else []
-            for quick in (False, True):
-                try:
-                    async with asyncio.timeout(self.config.review_timeout if not quick else 40):
-                        issues = await checker.check_meaning(self.llm, self.instruction, self.seen, self.plan, self.state, found.evidence, summary,
-                                                             images, self.state.facts, self.recorder("review"), quick)
-                    break
-                except (openai.APIError, OutOfTime, TimeoutError) as e:        # the work is done; a failed review must not void it
-                    self.logger.warning("không gọi được bước kiểm tra: %s", type(e).__name__)
-                    if self.clock.elapsed > self.config.review_deadline:
-                        break
+            try:
+                async with asyncio.timeout(self.config.review_timeout):
+                    issues = await checker.check_meaning(self.llm, self.instruction, self.seen, self.plan, self.state, found.evidence, summary,
+                                                         images, self.state.facts, self.recorder("review"))
+            except (openai.APIError, OutOfTime, TimeoutError) as e:        # the work is done; a failed review must not void it
+                self.logger.warning("không gọi được bước kiểm tra: %s", type(e).__name__)
             source = "Người kiểm tra độc lập (có thể nhầm)"
         odd = found.odd if can_correct and self.corrections == 0 else []
         # A missing file is worth one more try even when late.
@@ -287,6 +313,7 @@ class Run:
                 return False
             self.talk.add({"role": "user", "content": odd + f"{source} nêu:\n" + "\n".join(f"- {i}" for i in issues)
                            + "\nHãy đối chiếu từng điểm với tài liệu gốc. Điểm nào tài liệu gốc xác nhận thì sửa đúng chỗ đó; điểm nào trái với câu chữ của tài liệu gốc, hoặc không có câu nào ủng hộ, thì GIỮ NGUYÊN kết quả. "
+                           "Tài liệu gốc là đề, quy chế, dữ liệu, trang phần mềm; bản kế hoạch chỉ là phỏng đoán lúc chưa đọc hết. Số bạn đã đọc trực tiếp từ nguồn thì đúng hơn số trong kế hoạch hay trong lời người kiểm tra. "
                            "Không gửi lại thao tác đã gửi. Sau đó gọi finish."})
             return False
         self.ended = "xong" if not issues else "xong, còn điểm chưa đạt"

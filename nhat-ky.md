@@ -11,7 +11,7 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 
 ## Xem nhanh trước khi làm
 
-1. Trước khi chạy 100 bài: `git pull`, chạy lại một bài mẫu, giữ `-n 2`, không ai dùng chung khóa.
+1. Trước khi chạy 100 bài: `git pull`, chạy lại một bài mẫu, giữ `-n 1`, không ai dùng chung khóa.
 2. Trước khi đẩy code: chạy `python -m pytest`, chạy thật ít nhất một bài mẫu, soát không lẫn khóa hay bộ kit.
 3. Đang chạy 100 bài thì không đẩy code mới và không `git pull`.
 4. Agent báo "xong" chưa chắc là đúng. Xem điểm chấm, hoặc xem dữ liệu thật đã đổi trên phần mềm.
@@ -31,7 +31,7 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 - **Chuyện gì:** nhiều lượt gọi cùng lúc trả về 429.
 - **Nguyên nhân:** cổng chỉ nhận khoảng 20 lượt mỗi phút cho một khóa, tính chung cả 3 mô hình, và không báo phải chờ bao lâu.
 - **Đã sửa:** sau một lần 429, mọi bài đang chạy cùng chờ sang phút kế tiếp.
-- **Lần sau:** giữ `-n 2`. Không chạy hai việc bằng cùng một khóa.
+- **Lần sau:** giữ `-n 1`. Không chạy hai việc bằng cùng một khóa.
 
 ### 3. Mô hình Pro treo (24/12/2026) · Đang theo dõi
 
@@ -391,3 +391,61 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 
 - **Chuyện gì:** đề bảo trả lời khách "đặt hàng hoặc yêu cầu báo tổng tiền". Khách nhờ báo giá kèm số lượng thì hai lần chạy hiểu khác nhau: một lần không trả lời, một lần gửi báo giá. Đơn hàng thì hai lần giống hệt nhau.
 - **Còn lại:** câu chữ của đề cho phép cả hai cách hiểu, chưa có căn cứ để chọn nên chưa sửa.
+
+### 62. Chép trang quét bị lệch một trang (26/12/2026) · Đã sửa
+
+- **Chuyện gì:** V Flash chép 14 ảnh trang trong một lượt thì đếm sai: chữ của trang này bị ghi sang trang kế bên. Đo trên 75 trang có in số trang: 14 trang bị gán sai. Agent vì thế gán nhầm nội dung sang văn bản khác. Đây là lỗi ngầm, không báo lỗi gì.
+- **Đã sửa:** in thẳng số thứ tự lên một dải vàng trên đầu từng ảnh và bắt mô hình chép lại đúng số đó. Đo lại: 0 trên 75 trang sai, cả khi gửi 8 hay 14 ảnh một lượt.
+- **Cách tránh:** gửi nhiều ảnh một lượt thì tên của ảnh phải nằm trong chính ảnh, không trông vào mô hình tự đếm.
+
+### 63. Bài màn hình lặp mãi một thao tác (26/12/2026) · Đã sửa
+
+- **Chuyện gì:** ba bài hết bước trong batch `b0002` vì gọi y hệt một thao tác 15 đến 40 lần. Lịch sử càng nhiều lượt giống nhau, mô hình càng viết lại y như cũ.
+- **Đã sửa:** gọi giống nhau 4 lần liền, hoặc hai thao tác luân phiên 3 vòng, thì bị nhắc, các lượt trùng bị xóa khỏi lịch sử, lượt sau dùng V Pro có suy luận. Số bước tối đa tăng từ 45 lên 120, chỉ còn giới hạn bằng thời gian.
+
+### 64. Chữ hoa có dấu gõ vào phần mềm thành chữ thường (26/12/2026) · Đã sửa
+
+- **Chuyện gì:** `xdotool type` gõ `À`, `Ê`, `Ô`... thành `à`, `ê`, `ô`. Agent thấy sai, xóa, gõ lại, vẫn sai, lặp đến hết giờ.
+- **Đã sửa:** các chữ này gõ bằng phím `shift+<chữ thường>`. Đã thử trên ô nhập thật.
+
+### 65. Người soát lỗi phá kết quả đúng (26/12/2026) · Đã sửa
+
+- **Chuyện gì:** 20 trên 85 lần soát dùng hết 8.000 token để suy luận mà không ra câu trả lời, mất 35 đến 90 giây. Lần soát nhanh thay thế, không suy luận, bắt lỗi 17 trên 18 lần và gần như lần nào cũng sai; có bài đúng bị sửa thành sai. Một lần khác, người soát lấy con số phỏng đoán trong kế hoạch làm bằng chứng.
+- **Đã sửa:** bỏ hẳn lần soát không suy luận (thay cho cách sửa ở mục 58), không có câu trả lời thì coi như không có ý kiến; trích dẫn từ bản kế hoạch không được tính là bằng chứng; kế hoạch không được nêu sẵn đáp số.
+
+### 66. Hiểu dòng ✗ là hủy dòng ✓ ở văn bản khác (26/12/2026) · Đã sửa
+
+- **Chuyện gì:** dòng đánh ✗ chỉ có nghĩa là dòng đó không áp dụng, agent lại dùng nó để bỏ một dòng ✓ ở văn bản khác.
+- **Đã sửa:** ghi rõ trong lời dặn làm bài, lập kế hoạch và soát lỗi.
+
+### 67. Gửi yêu cầu đầu tiên khi chưa xét hết điều kiện (26/12/2026) · Đang theo dõi
+
+- **Chuyện gì:** agent gửi một yêu cầu hoàn tiền rồi mới tính ra đơn đó đã quá hạn. Thao tác không rút lại được.
+- **Đã sửa:** phải kết luận xong mọi đối tượng, theo từng điều kiện, rồi mới gửi cái đầu tiên. Bài màn hình: nút duyệt, từ chối, ghi sổ được nhận ra cả khi mô hình quên khai báo.
+
+### 68. V Pro im lặng làm mất 20 giây mỗi lần (26/12/2026) · Đã sửa
+
+- **Chuyện gì:** trung bình mỗi bài có 1,5 lần cổng không trả chữ nào trong 25 giây rồi mới hỏi lại.
+- **Đã sửa:** im lặng 10 giây thì gửi thêm một lượt giống hệt, bên nào trả lời trước thì dùng, bên kia hủy.
+
+### 69. Hai bài song song cùng im lặng 13 phút (26/12/2026) · Chưa sửa được từ phía agent
+
+- **Chuyện gì:** hai bài hết giờ trong `b0002` ghi 883 và 2.313 giây dù giới hạn là 600. Ở `b0001`, hai bài chạy song song cùng dừng và cùng chạy lại một lúc, nên khả năng cao là máy Codespace bị treo chứ không phải agent.
+- **Cách tránh:** giữ tab Codespace mở, máy tính không ngủ. Chạy lại bài lẻ thì không được tính vào batch cũ.
+
+### 70. Cuộn quá tay nên sót dòng trong danh sách (26/12/2026) · Đã sửa
+
+- **Chuyện gì:** lời hướng dẫn ghi "cuộn 5 là khoảng nửa màn hình", đo thật thì 5 đã là 500 trên 605 điểm ảnh. Agent cuộn 8, 10 rồi 25 nên nhảy qua nhiều dòng, không thấy đủ nên cuộn lại từ đầu, hết giờ.
+- **Đã sửa:** thêm thao tác `read_page`: tự cuộn mỗi lần 4 nấc từ đầu đến cuối trang, V Flash chép ra chữ. Chữ nằm lại trong hội thoại nên không phải xem lại.
+- **Cách tránh:** con số ghi trong lời hướng dẫn phải đo trên máy thật trước.
+
+### 71. Cho V Swift tự làm phần tìm hiểu của bài web (26/12/2026) · Đã bỏ
+
+- **Chuyện gì:** V Swift nhanh hơn V Pro, nhưng trên bài mẫu `d1` nó tải nhầm hàng nghìn trang, sửa script nhiều lượt và quá giờ.
+- **Kết luận:** V Pro làm mọi quyết định; V Flash chép chữ từ ảnh; V Swift nhìn xem điểm sắp bấm là nút gì và thay V Pro khi V Pro im lặng.
+
+### 72. Chồng các chuỗi sao lưu cũ lên bản toàn phần mới (26/12/2026) · Đã sửa
+
+- **Chuyện gì:** khi khôi phục, agent áp dụng mọi chuỗi hợp lệ theo thứ tự ngày, nên tệp chỉ có ở chuỗi cũ còn sót lại trong kết quả.
+- **Nguyên nhân:** lời dặn đã có nhưng bước lập kế hoạch không được đọc nó.
+- **Đã sửa:** bước lập kế hoạch đọc cả lời dặn riêng của loại bài; câu dặn viết rõ là chỉ giải nén một chuỗi.

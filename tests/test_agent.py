@@ -195,3 +195,26 @@ async def test_the_same_call_again_is_not_fed_back(make_run):
     assert "2\n3" in seen[0] and "GIỐNG HỆT" not in seen[0]
     assert all("GIỐNG HỆT" in text and "2\n3" not in text for text in seen[1:3])
     assert run.ended == "xong"
+
+
+async def test_the_same_screen_call_four_times_is_named_a_loop_and_leaves_the_history(make_run):
+    run, _ = await make_run()
+    run.talk = Conversation("s", {"role": "user", "content": "đề"}, keep_turns=6, keep_images=2)
+    arguments = {"note": "", "actions": [{"type": "screenshot"}]}
+    found = []
+    for n in range(4):
+        text = json.dumps({**arguments, "note": f"lần {n}"})
+        run.talk.add_reply({"role": "assistant", "content": "", "tool_calls": [{"id": str(n), "type": "function", "function": {"name": "gui", "arguments": text}}]})
+        found.append(run.going_round(SimpleNamespace(id=str(n), arguments=json.loads(text))))
+    assert found == [False, False, False, True] and run.state.decide_next
+    assert sum(1 for m in run.talk.messages() if m.get("tool_calls")) == 1
+    scroll = SimpleNamespace(id="s", arguments={"actions": [{"type": "scroll", "dy": 5}]})
+    assert not any(run.going_round(scroll) for _ in range(6))       # reading on, not a loop
+
+
+async def test_a_review_that_quotes_the_plan_or_never_ends_is_no_objection(make_run):
+    said = {"pass": False, "issues": [{"issue": "phải là 9", "quote": "tổng cuối cùng phải bằng chín"}]}
+    run, client = await make_run(answer(json.dumps(said, ensure_ascii=False)), answer(""))
+    plan = Plan(requirements=["tổng cuối cùng phải bằng chín"])
+    for _ in range(2):
+        assert await checker.check_meaning(run.llm, STATEMENT, Look(""), plan, run.state, "{}", "xong", [], [], None) == []

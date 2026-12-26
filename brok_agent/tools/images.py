@@ -32,11 +32,12 @@ READER = ("Bạn đọc chứng từ từ ảnh. Chép đúng những gì nhìn 
           "'không đọc được' hoặc 'không có', tuyệt đối không suy đoán. Trả lời riêng cho từng ảnh theo số thứ tự, ngắn gọn.")
 
 
-TRANSCRIBE = ("Chép lại toàn bộ chữ trên từng ảnh, theo đúng thứ tự ảnh. Mỗi ảnh mở đầu bằng một dòng \"=== <số thứ tự ảnh>\". Chép NGUYÊN VĂN, đủ dấu tiếng Việt, "
+TRANSCRIBE = ("Chép lại toàn bộ chữ trên từng ảnh, theo đúng thứ tự ảnh. Trên cùng mỗi ảnh có dải vàng ghi số trang, ví dụ TRANG SO 07. Mỗi ảnh mở đầu bằng một dòng "
+              "\"=== <số>\" với số đọc trên dải vàng của CHÍNH ảnh đó (không tự đếm), rồi chép phần bên dưới dải. Ảnh nào cũng phải có, kể cả khi gần giống ảnh trước. Chép NGUYÊN VĂN, đủ dấu tiếng Việt, "
               "từng chữ số; bảng thì mỗi dòng một hàng, các ô cách nhau bằng \" | \", giữ dấu ✓ và ✗. Chữ bị gạch ngang viết trong ~~ ~~. Có con dấu, chữ ký, chữ viết tay, "
               "vết sửa, dấu tích vẽ tay thì tả trong [ ]. Chỗ không đọc được ghi [mờ]. Mã, ký hiệu, tên tệp chép đúng từng ký tự, không tự thêm hay bỏ dấu "
               "(thấy DH-12 thì viết DH-12, không viết ĐH-12). Không thêm lời dẫn, không giải thích, không tóm tắt.")
-PAGES_PER_CALL = 14
+PAGES_PER_CALL = 10
 TRANSCRIBE_SECONDS = 150
 TRANSCRIPT = f"{HOME}/work/chu_trong_anh.json"
 
@@ -74,9 +75,9 @@ async def transcribe(box: Container, llm: LLM, on_reply, scans: list[dict], budg
             except Exception as e:      # those pages are asked for once more, then listed as unread
                 llm.logger.warning("chưa chép được %d trang quét: %s: %s", len(group), type(e).__name__, str(e)[:200])
                 return
-            for number, text in re.findall(r"^=+ *(?:Ảnh *)?(\d+)[^\n]*\n(.*?)(?=^=+ *(?:Ảnh *)?\d+|\Z)", reply.content + "\n", re.S | re.M):
+            for number, text in re.findall(r"^=+ *(?:Ảnh *|TRANG S[OỐ] *)?(\d+)[^\n]*\n(.*?)(?=^=+ *(?:Ảnh *|TRANG S[OỐ] *)?\d+|\Z)", reply.content + "\n", re.S | re.M):
                 if 1 <= int(number) <= len(group) and reply.finish_reason != "length":
-                    texts[group[int(number) - 1]] = text.strip()
+                    texts[group[int(number) - 1]] = re.sub(r"^TRANG S[OỐ] *\d+\s*", "", text.strip())
 
     async def all_pages() -> None:
         for _ in range(2):
@@ -130,7 +131,8 @@ async def read_images(box: Container, state: State, llm: LLM, on_reply, paths, q
             return done["text"]
         names = "\n".join(f"Ảnh {n}: {p}" for n, p in enumerate(group, 1))
         text = f"{names}\n{done['text']}\n\nCần đọc: {question}"
-        messages = [{"role": "system", "content": READER}, image_message(text, images)]
+        labels = [f"Ảnh {n}: {p}" for n, p in enumerate(group, 1)] if len(images) == len(group) else None
+        messages = [{"role": "system", "content": READER}, image_message(text, images, labels)]
         try:
             reply = await llm.call(messages, role=role, max_tokens=4000, on_reply=on_reply)
         except ContextTooLong:

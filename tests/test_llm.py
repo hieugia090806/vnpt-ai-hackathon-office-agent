@@ -90,7 +90,7 @@ def test_json_helpers():
 
 
 async def test_a_silent_gateway_is_given_up_early(make_llm):
-    llm, client = make_llm(answer("xong"), config=Config(stall_timeout=0.05))
+    llm, client = make_llm(answer("xong"), config=Config(first_word_timeout=0.2, hedge_after=0.1))
     create, asked = client.chat.completions.create, []
 
     async def slow_pro(**request):
@@ -102,6 +102,21 @@ async def test_a_silent_gateway_is_given_up_early(make_llm):
     client.chat.completions.create = slow_pro
     assert (await llm.call(ASK, role="pro")).content == "xong"
     assert asked == ["v-pro", "v-pro", "swift"]
+
+
+async def test_a_question_that_hangs_is_asked_twice_and_the_first_answer_wins(make_llm):
+    llm, client = make_llm(answer("xong"), config=Config(hedge_after=0.1))
+    create, asked = client.chat.completions.create, []
+
+    async def slow_once(**request):
+        asked.append(request["model"][-5:])
+        if len(asked) == 1:
+            await asyncio.Event().wait()
+        return await create(**request)
+
+    client.chat.completions.create = slow_once
+    assert (await llm.call(ASK, role="pro")).content == "xong"
+    assert asked == ["v-pro", "v-pro"]
 
 
 async def test_an_answer_cut_in_the_middle_is_asked_again(make_llm):

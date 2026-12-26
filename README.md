@@ -1,6 +1,6 @@
 # Brok Assistant: AI agent xử lý office tasks
 
-**Official Agent version 1.0 (v1.0)** · bản cập nhật 1.1 (25/12/2026)
+**Official Agent version 1.0 (v1.0)** · bản cập nhật 1.2 (26/12/2026)
 
 A bilingual (Vietnamese–English) AI agent that plans, executes and checks office tasks, built for VNPT AI Hackathon 2026, Track 2: The Builder.
 
@@ -27,13 +27,13 @@ python <thư mục repo>/scripts/summary.py jobs/thu1
 Chạy cả 100 bài rồi đóng gói để nộp:
 
 ```bash
-track2 batch run --batch-id b0002 --agent-import-path brok_agent.agent:BrokAgent -n 1
-track2 submit pack b0002
+track2 batch run --batch-id b0003 --agent-import-path brok_agent.agent:BrokAgent -n 1
+track2 submit pack b0003
 ```
 
 - Mỗi `batch-id` chỉ dùng một lần. Không mở ra sửa file ZIP, sửa là 0 điểm.
-- **Nên chạy `-n 1`, nhiều nhất là `-n 2`.** Cổng VNPT nhận khoảng 20 lượt gọi và 200 nghìn token mỗi phút cho một khóa (đo ngày 24 và 25/12/2026). Chạy `-n 2` thì hai bài dài phải chờ nhau, bài màn hình dễ hết 10 phút. `-n 1` lâu hơn, ước tính 6 đến 8 giờ cho 100 bài.
-- Batch dừng giữa chừng thì chạy tiếp bằng `track2 batch resume b0002`.
+- **Nên chạy `-n 1`.** Một khóa được 20 lượt gọi và khoảng 200 nghìn token mỗi phút, 150 triệu token mỗi ngày, chung cho cả ba mô hình. Token của V Pro bị tính nặng hơn khoảng 1,6 lần (đo ngày 26/12/2026). Chạy `-n 2` thì hai bài phải chờ nhau, bài dài dễ hết 10 phút.
+- Batch dừng giữa chừng thì chạy tiếp bằng `track2 batch resume b0003`.
 - Đổi cấu hình khi thử: thêm `--ak tên=giá_trị`, ví dụ `--ak model_files=pro`. Danh sách nằm trong `brok_agent/config.py`.
 
 Kiểm thử không cần Docker và không gọi mô hình:
@@ -45,7 +45,34 @@ python -m pytest
 
 ## Đã thử đến đâu
 
-**Điểm trên cổng nộp bài:** batch `b0001`, bản 1.0, được **80,3**. Bản 1.1 chưa chạy lại đủ 100 bài nên chưa có điểm mới.
+**Điểm trên cổng nộp bài:** batch `b0001`, bản 1.0, được **80,3**; batch `b0002`, bản 1.1, được **85,5** (8 giờ 50 phút, 36,6 triệu token). Bản 1.2 chưa chạy đủ 100 bài nên chưa có điểm.
+
+### Bản 1.2 (26/12/2026)
+
+Chạy lại 11 bài, phần lớn từng sai hoặc hết giờ ở batch `b0002`, hai bài cùng lúc. Bài công khai không có bộ chấm: kết quả là so với các batch trước và tự kiểm từ tài liệu của đề, không phải điểm chính thức.
+
+| Bài công khai | Batch `b0002` | Bản 1.2 | Thời gian |
+| --- | --- | --- | --- |
+| `d1.duyet-phieu-chi-gui.s0105` | hết bước, chưa làm gì | làm đủ 2 phiếu | 296 s |
+| `d1.nhap-kho-theo-giao-hang.s0106` | hết giờ | làm xong, giống `b0001` | khoảng 270 s |
+| `d3.don-thu-muc-chung.s0100` | gán nhầm tệp | khớp cách tính riêng, 16 tệp | 450 s |
+| `d3.don-thu-muc-chung.s0102` | xong | cùng kết quả | 335 s |
+| `d3.phan-tich-nhat-ky.s0100` | đếm sai số lỗi | đúng theo dòng ✓ | khoảng 360 s |
+| `d4.xem-tim-hoa-don.s0103` | hết bước | điền và lưu đủ 4 ô | 135 s |
+| `d5.chon-nha-cung-cap.s0103` | loại hết ứng viên | chọn được và gửi thư | 259 s |
+| `d5.doi-chieu-ba-ben.s0100` | từ chối nhầm một phiếu | duyệt đúng cả 4 | 339 s |
+| `d6.han-muc-cong-no.s0100` | hết bước | đúng cả 3 đơn (lần đầu hết lượt gọi, tự chạy lại) | 447 s |
+| `d6.hoan-tien.s0105` | gửi khoản đã quá hạn | chỉ gửi khoản còn hạn | 190 s |
+| `d3.khoi-phuc-sao-luu.s0100` | trộn chuỗi sao lưu cũ | chỉ dùng chuỗi mới nhất (lần đầu còn sai, sửa thêm rồi đúng) | 257 s |
+
+| Bài mẫu có bộ chấm | Điểm | Thời gian | Bản 1.1 |
+| --- | --- | --- | --- |
+| `d1.tra-cuu-doanh-so` | 1.0 | 236 s | 276–509 s |
+| `d2.tra-nhieu-ma` | 1.0 | 38 s | 168 s |
+| `d3.chuyen-du-lieu-cu` | 1.0 | 330 s | 230 s |
+| `d6.huy-doi-don` | 1.0 | 130 s | 202 s |
+
+Mỗi bài mẫu chỉ chạy một lần, chung lượt gọi với bài khác.
 
 ### Bản 1.1 (25/12/2026)
 
@@ -94,10 +121,10 @@ Lần đầu bài `d1.tra-cuu-doanh-so` chỉ được 0.375, vì agent bỏ só
 
 Chưa thử, hoặc chưa đủ để kết luận:
 
-- Hai bài mẫu `d4` và `d5` đạt 1.0 với bản 1.0 trên Codespace của đội, chưa chạy lại với bản 1.1.
-- Đủ 100 bài với bản 1.1. Các lỗi đã sửa nằm ở mục 21 đến 61 trong `nhat-ky.md`.
+- Hai bài mẫu `d4` và `d5` đạt 1.0 với bản 1.0 trên Codespace của đội, chưa chạy lại với bản 1.1 và 1.2.
+- Đủ 100 bài với bản 1.2. Các lỗi đã sửa nằm ở mục 21 đến 72 trong `nhat-ky.md`.
 - Các bài màn hình khi container không có mạng. `openpyxl` đi kèm agent nên bài Excel không cần tải gì; thư viện phụ (pandas, python-docx, pdfplumber) chỉ được cài khi có mạng.
-- Mô hình Pro đôi lúc treo. Sau 18 đến 25 giây im lặng agent gọi lại, lần thứ hai thì chuyển sang Swift, nên bài màn hình có thể chậm hoặc kém chính xác hơn.
+- Mô hình Pro đôi lúc treo. Sau 10 giây im lặng agent hỏi thêm một lượt giống hệt và dùng câu trả lời đến trước; cả hai cùng im lặng thì chuyển sang Swift.
 
 ## Cấu trúc thư mục
 

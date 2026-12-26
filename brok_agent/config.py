@@ -12,13 +12,15 @@ class Config:
     soft_deadline: float = 470      # tell the model to write its results and finish
     review_deadline: float = 430    # no new review or correction round after this
     hard_deadline: float = 545      # stop the loop whatever its state
-    review_timeout: float = 110     # a reviewer that is still thinking after this has mostly lost its way
+    review_timeout: float = 60     # a reviewer that is still thinking after this has mostly lost its way
     return_by: float = 580          # run() returns by then even if a command is still going
     call_timeout: float = 100       # one answer from the gateway
     first_word_timeout: float = 18  # silence before the first attempt at an answer begins; most start within 5 s
     stall_timeout: float = 25       # silence before or inside an answer; the gateway sometimes hangs, then another model is asked
 
-    max_steps: int = 45
+    hedge_after: float = 10         # silence before the same question is asked a second time; 97 in 100 answers have begun by then
+
+    max_steps: int = 120            # only a guard against an endless loop: the clock and the token cap end a run
     max_corrections: int = 2
     rethink_after: int = 12         # steps on a file task before the stronger model takes a careful look, then every 6 steps
     token_cap_files: int = 1_500_000
@@ -29,6 +31,11 @@ class Config:
     model_files: str = "pro"
     model_web: str = "pro"
     model_screen: str = "pro"
+    # Before the first decision a run only moves about and reads. Swift was tried here on 26/12/2026: faster per call, but it needed
+    # many more calls and clicked carelessly.
+    look_web: str = "pro"
+    look_screen: str = "pro"
+    model_read_page: str = "flash"
     model_plan: str = "pro"
     model_review: str = "pro"
     model_summary: str = "flash"
@@ -37,10 +44,11 @@ class Config:
     reasoning_files: str = "off"
     reasoning_web: str = "off"
     reasoning_screen: str = "off"
+    reasoning_look: str = "off"
     reasoning_plan: str = "medium"
     reasoning_plan_screen: str = "low"      # the rules can only be read later, on the screen; the time is needed there
     reasoning_decide: str = "medium"
-    reasoning_review: str = "medium"
+    reasoning_review: str = "low"
 
     temperature: float = 0.2            # reasoning off
     temperature_reasoning: float = 0.7  # reasoning on
@@ -50,7 +58,7 @@ class Config:
     # Conversation size, in tokens, that triggers compaction. Swift and Pro take 64K, Flash 128K.
     compact_at: int = 42_000
     keep_turns: int = 6
-    keep_images: int = 3            # newest messages that keep their pictures; a screenshot costs about 4,000 tokens
+    keep_images: int = 2            # newest messages that keep their pictures; a screenshot costs about 4,000 tokens
     tool_output_chars: int = 7000
     command_timeout: int = 90
 

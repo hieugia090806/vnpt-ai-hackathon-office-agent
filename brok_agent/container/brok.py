@@ -879,6 +879,13 @@ def scanned():
     return found
 
 
+def number_picture(path, n):
+    """The number is written on the picture itself: among many pages the model loses count, and a whole run of pages would then
+    carry the text of its neighbours."""
+    sh(["convert", str(path), "-background", "yellow", "-gravity", "north", "-splice", "0x56", "-fill", "black", "-pointsize", "40",
+        "-annotate", "+0+4", f"TRANG SO {n:02d}", "-quality", "88", str(path)])
+
+
 def cmd_pack(a):
     """Many small pictures of pages in one file, because every download costs time."""
     done = cmd_image({"paths": a["paths"], "max_side": 1300})
@@ -887,6 +894,7 @@ def cmd_pack(a):
     target = unique("img", "trang.zip")
     with zipfile.ZipFile(target, "w") as z:
         for n, path in enumerate(done["images"]):
+            number_picture(path, n + 1)
             z.write(path, f"{n:03d}.jpg")
             Path(path).unlink()
     return {"ok": True, "text": "", "pack": str(target)}
@@ -900,6 +908,9 @@ X_KEYS = {"enter": "Return", "return": "Return", "esc": "Escape", "escape": "Esc
           ".": "period", ",": "comma", "/": "slash"}
 ALIASES = {"return": "enter", "escape": "esc", "page_down": "pagedown", "page_up": "pageup", "next": "pagedown", "prior": "pageup",
            "minus": "-", "plus": "+", "equal": "=", "control": "ctrl", "del": "delete"}
+
+
+READ_PICTURES = 15      # of one call
 
 
 class HttpScreen:
@@ -963,7 +974,12 @@ class LocalScreen:
             time.sleep(0.1)
             self.run("mousemove", action["to_x"], action["to_y"], "mouseup", button)
         elif kind == "type":
-            self.run("type", "--clearmodifiers", "--delay", 25, "--", action["text"])
+            # xdotool turns À, É, Ô... (capitals of Latin-1) into small letters unless Shift is pressed by name.
+            for part in re.split("([À-ÖØ-Þ])", action["text"]):
+                if re.fullmatch("[À-ÖØ-Þ]", part):
+                    self.run("key", "--clearmodifiers", f"shift+U{ord(part.lower()):04X}")
+                elif part:
+                    self.run("type", "--clearmodifiers", "--delay", 25, "--", part)
         elif kind == "key":
             self.run("key", "--clearmodifiers", "+".join(X_KEYS.get(k, k.upper() if re.fullmatch(r"f\d+", k) else k) for k in action["keys"]))
         elif kind == "scroll":
@@ -1013,6 +1029,12 @@ def enlarge(target):
 HISTORY = {"back": ["alt", "left"], "forward": ["alt", "right"], "reload": ["f5"], "refresh": ["f5"]}
 
 
+def same_picture(a, b):
+    """Equal but for a blinking cursor or a clock."""
+    changed = re.match(rb"[\d.e+]+", sh(["compare", "-metric", "AE", str(a), str(b), "null:"]).stderr)
+    return bool(changed) and float(changed[0]) < 600
+
+
 def normalise(action, size, scale):
     """Accept small variations in what models write; coordinates may be on a 0-1000 scale."""
     a = dict(action)
@@ -1020,7 +1042,7 @@ def normalise(action, size, scale):
     kind = {"left_click": "click", "press": "key", "hotkey": "key", "input": "type", "navigate": "goto", "sleep": "wait", "zoom": "screenshot"}.get(kind, kind)
     if kind in HISTORY:
         kind, a = "key", {"keys": HISTORY[kind]}
-    if kind not in ("click", "double_click", "drag", "type", "key", "scroll", "wait", "goto", "screenshot", "triple_click"):
+    if kind not in ("click", "double_click", "drag", "type", "key", "scroll", "wait", "goto", "screenshot", "triple_click", "read_page"):
         raise ValueError(f"loại thao tác không hợp lệ: {kind!r}")
     for x, y in (("x", "y"), ("to_x", "to_y")):
         if x in a or y in a:
@@ -1036,7 +1058,7 @@ def normalise(action, size, scale):
         a = {"text": unicodedata.normalize("NFC", str(a.get("text", "")))}
     if kind == "wait":
         a = {"seconds": max(0.1, min(10, float(a.get("seconds", 1))))}
-    if kind == "scroll":
+    if kind in ("scroll", "read_page"):
         a = {"x": a.get("x", size[0] // 2), "y": a.get("y", size[1] // 2), "dy": int(a.get("dy", 5)) or 5}
     allowed = {"click": ("x", "y", "button"), "double_click": ("x", "y", "button"), "triple_click": ("x", "y", "button"), "drag": ("x", "y", "to_x", "to_y", "button")}
     if kind in allowed:
@@ -1077,10 +1099,38 @@ def cmd_gui(a):
         shots.append(str(target))
         return target
 
-    last = None
+    pages = []      # pictures of whole pages, which another model writes out as text
+
+    def read_page(step, opened):
+        """From the top to the end, a picture for each stretch; ends when scrolling changes nothing any more. A step of 5 moves the
+        browser by 500 of the 605 pixels it shows (measured on 26/12/2026); 7 skipped two rows of a table."""
+        place = {"type": "scroll", "x": step["x"], "y": step["y"]}
+        time.sleep(0.5)
+        for _ in range(0 if opened else 6):      # a page that has just been opened stands at its top
+            before, after = unique("img", "truoc.png"), unique("img", "sau.png")
+            screen.shot(before)
+            screen.act({**place, "dy": -10})
+            time.sleep(0.3)
+            screen.shot(after)
+            if same_picture(before, after):
+                break
+        seen = None
+        while len(pages) < READ_PICTURES:
+            target = unique("img", "trang.png")
+            screen.shot(target)
+            if seen and same_picture(seen, target):
+                return
+            seen = target
+            pages.append(str(target))
+            screen.act({**place, "dy": 4 if kind == "http" else 3})
+            time.sleep(0.4)
+        notes.append(f"read_page chỉ chép {READ_PICTURES} màn hình một lần gọi, phần sau CHƯA đọc.")
+
+    last, opened = None, False
     for n, raw in enumerate(a.get("actions") or [], 1):
         try:
             steps = [normalise(step, screen.size, a.get("scale")) for step in expand(raw)]
+            opened = last == "goto" or last == "wait" and opened
             last = steps[-1]["type"]
             if last == "screenshot":
                 time.sleep(0.5)
@@ -1088,6 +1138,8 @@ def cmd_gui(a):
                     capture()
                 else:
                     notes.append("quá 4 ảnh trong một lần gọi, bỏ bớt ảnh")
+            elif last == "read_page":
+                read_page(steps[-1], opened)
             else:
                 for step in steps:
                     screen.act(step)
@@ -1110,9 +1162,11 @@ def cmd_gui(a):
         sh(["convert", shots[-1], "-crop", f"{w}x{h}+{int(x1)}+{int(y1)}", "+repage", "-resize", f"{min(300, int(1400 / max(w, h) * 100))}%", str(target)])
         shots.append(str(target))
         notes.append("Ảnh cuối là vùng phóng to, chỉ để đọc; KHÔNG lấy tọa độ bấm từ ảnh này.")
+    for n, path in enumerate(pages, 1):
+        number_picture(path, n)
     if screens:     # only the newest is used for pointing; the others are only read, and big pictures slow the model down
         shots[len(screens) - 1] = enlarge(screens[-1])
-    return {"ok": ok, "text": "\n".join(notes) or "Đã chạy các thao tác.", "images": shots}
+    return {"ok": ok, "text": "\n".join(notes) or "Đã chạy các thao tác.", "images": shots, "pages": pages}
 
 
 # ---------------------------------------------------------------- first look and final check

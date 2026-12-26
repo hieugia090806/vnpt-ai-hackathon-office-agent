@@ -1,3 +1,4 @@
+import shutil
 import io
 import json
 import zipfile
@@ -359,3 +360,30 @@ def test_table_lines_come_as_dicts_with_empty_cells(tmp_path, monkeypatch):
     monkeypatch.setattr(brok, "fetch", None)        # the saved copy is enough
     want = [{"Mã": "1", "Đơn": "DH-1", "Ghi chú": "", "Ngày": "2026-09-04"}]
     assert brok.rows("/hoan-tien") == want == brok.rows("http://shop.local/hoan-tien")
+
+
+async def test_a_whole_page_comes_back_as_text():
+    class Pages(Screen):
+        async def helper(self, name, args, timeout):
+            return {**await super().helper(name, args, timeout), "pages": [f"p{n}" for n in range(8)]}
+
+        async def images(self, paths):
+            return [p.encode() for p in paths]
+
+    class Reader:
+        config, asked = Config(), []
+
+        async def call(self, messages, **options):
+            self.asked.append((options["role"], sum(p["type"] == "image_url" for p in messages[0]["content"])))
+            return type("R", (), {"content": f"=== phần {len(self.asked)}"})()
+
+    result = await screen.gui(Pages(), State(Config(), kind="screen"), [{"type": "read_page"}], llm=Reader())
+    assert sorted(Reader.asked) == [("flash", 2), ("flash", 6)] and "phần 1" in result.text and "phần 2" in result.text
+
+
+def test_a_blinking_cursor_does_not_make_another_page(tmp_path):
+    if not shutil.which("convert"):
+        pytest.skip("cần ImageMagick")
+    for name, box in (("a", "0,0 1,20"), ("b", "0,0 0,0"), ("c", "0,0 200,200")):
+        brok.sh(["convert", "-size", "400x300", "xc:white", "-fill", "black", "-draw", f"rectangle {box}", str(tmp_path / f"{name}.png")])
+    assert brok.same_picture(tmp_path / "a.png", tmp_path / "b.png") and not brok.same_picture(tmp_path / "a.png", tmp_path / "c.png")

@@ -1,6 +1,7 @@
 """How the harness reaches the container: only environment.exec, upload_file and download_file."""
 from __future__ import annotations
 
+import asyncio
 import base64
 import itertools
 import json
@@ -69,7 +70,7 @@ class Container:
             return {"ok": False, "text": f"Công cụ lỗi (mã {code}): {out[-1500:]}"}
 
     async def images(self, paths: list[str]) -> list[bytes]:
-        return [await self.get(p) for p in paths]
+        return list(await asyncio.gather(*(self.get(p) for p in paths)))
 
 
 @dataclass
@@ -87,6 +88,7 @@ class State:
     warned_points: set[str] = field(default_factory=set)
     last_place: tuple | None = None         # where the last screen call clicked first, and how many calls in a row did so
     same_place: int = 0
+    calls: list[str] = field(default_factory=list)      # the latest calls of the screen tool, to notice a loop
     single_looks: int = 0           # screen calls in a row that looked at one page only
     readings: dict[str, str] = field(default_factory=dict)
     seen_points: dict[str, str] = field(default_factory=dict)      # cut-out of the screen under a click: what is there

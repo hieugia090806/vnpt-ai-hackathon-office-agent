@@ -70,7 +70,9 @@ async def make_plan(llm: LLM, instruction: str, seen: Look, on_reply) -> Plan:
     config = llm.config
     text = f"# Đề bài\n{instruction}\n\n# Xem trước máy làm việc\n{seen.text}\n\n{PLAN_NOW}"
     question = {"role": "user", "content": text} if not seen.images else image_message(text, seen.images)
-    messages = [{"role": "system", "content": load("plan")}, question]
+    # What is known about file work bears on the plan; the notes on the web and the screen are only about how to operate them.
+    system = load("plan") + (f"\n\n{load('files')}" if seen.kind == "files" else "")
+    messages = [{"role": "system", "content": system}, question]
     for effort in (config.reasoning_plan_screen if seen.kind == "screen" else config.reasoning_plan, "off"):
         try:
             reply = await llm.call(messages, role=config.model_plan, effort=effort, on_reply=on_reply)

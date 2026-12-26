@@ -1,6 +1,7 @@
 """gui: one tool for both kinds of screen (HTTP desktop and DISPLAY=:99)."""
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 
@@ -15,13 +16,14 @@ GUI = {"name": "gui", "description": "Chạy lần lượt các thao tác trên 
        "parameters": {"type": "object", "required": ["note", "actions"], "properties": {
            "note": {"type": "string", "description": "dữ kiện vừa đọc được từ ảnh trước (mã, số tiền, ngày, dấu, chữ ký) và mục đích lần này"},
            "actions": {"type": "array", "items": {"type": "object", "required": ["type"], "properties": {
-               "type": {"type": "string", "enum": ["click", "double_click", "triple_click", "drag", "fill", "type", "key", "scroll", "wait", "goto", "screenshot"]},
-               "point": {"type": "array", "items": {"type": "integer"}, "description": "[x, y] thang 0-1000; cho click, double_click, drag, fill, scroll; nhắm đúng TÂM của ô hoặc nút"},
+               "type": {"type": "string", "enum": ["click", "double_click", "triple_click", "drag", "fill", "type", "key", "scroll", "wait", "goto", "screenshot", "read_page"],
+                        "description": "read_page: tự cuộn trang hoặc tài liệu từ đầu đến cuối và trả về toàn bộ chữ, không phải tự cuộn và chụp"},
+               "point": {"type": "array", "items": {"type": "integer"}, "description": "[x, y] thang 0-1000; cho click, double_click, drag, fill, scroll, read_page (chỗ sẽ cuộn); nhắm đúng TÂM của ô hoặc nút"},
                "to_point": {"type": "array", "items": {"type": "integer"}, "description": "đích của drag, thang 0-1000"},
                "text": {"type": "string", "description": "cho type, fill (fill: bấm vào ô nếu có point, xóa chữ cũ, gõ chữ mới)"},
                "keys": {"type": "array", "items": {"type": "string"}, "description": "cho key, ví dụ [\"ctrl\", \"a\"], [\"tab\"], [\"enter\"], [\"pagedown\"]"},
                "times": {"type": "integer", "description": "cho key: số lần bấm"},
-               "dy": {"type": "integer", "description": "cho scroll: dương là cuộn xuống, 5 là khoảng nửa màn hình"},
+               "dy": {"type": "integer", "description": "cho scroll: dương là cuộn xuống; 5 là gần trọn một màn hình, lớn hơn 5 rồi mới chụp là SÓT dòng"},
                "seconds": {"type": "number"},
                "url": {"type": "string", "description": "cho goto, chỉ khi màn hình là trình duyệt"}}}},
            "zoom": {"type": "array", "items": {"type": "integer"}, "description": "[x1, y1, x2, y2] thang 0-1000: trả thêm ảnh phóng to vùng này"},
@@ -43,7 +45,7 @@ def with_xy(action: dict) -> dict:
 AIM = ("Mỗi ảnh là một mảnh màn hình phần mềm; điểm sắp bấm là TÂM vòng tròn đỏ. Với từng ảnh cho biết tâm vòng đỏ nằm trên phần tử nào. "
        "Chỉ trả JSON: {\"anh\": [{\"chu\": \"chữ trên phần tử\", \"loai\": \"nut|menu|o_nhap|hop_chon|dong|lien_ket|trong\"}, ...]}, đúng thứ tự ảnh. "
        "menu là mục điều hướng ở cột bên hoặc hàng đầu trang (thường là tên một trang, như 'Duyệt công nợ').")
-COMMITTING = re.compile(r"^\W*(duyệt|phê duyệt|chấp thuận|từ chối|gửi|lưu|ghi nhận|xác nhận|đồng ý|hoàn tất|đóng yêu cầu|cập nhật|xóa|hủy đơn|hủy phiếu|"
+COMMITTING = re.compile(r"^\W*(?:không\s+|đồng ý\s+)?(duyệt|phê duyệt|chấp thuận|từ chối|bác|trả lại|trả về|gửi|lưu|ghi(?!\s*chú)|xác nhận|đồng ý|hoàn tất|đóng yêu cầu|cập nhật|xóa|hủy đơn|hủy phiếu|"
                         r"approve|reject|submit|save|send|confirm|ok)\b", re.I)
 
 
@@ -80,6 +82,8 @@ async def under_the_points(box: Container, state: State, llm: LLM, on_reply, act
             return True, MISSED.format(point=[round(v) for v in points[0]], what="chỗ trống" if what["loai"] == "trong" else f"ô nhập '{str(what.get('chu') or '')[:40]}'")
         return False, ""
     for i, what in zip(new, found):
+        if isinstance(what, dict) and not state.gate_shown and what.get("loai") == "nut" and COMMITTING.search(str(what.get("chu"))):
+            return True, GATED      # a decision, whatever the call says: it waits for the review like any other first write
         if isinstance(what, dict) and what.get("loai") == "nut" and COMMITTING.search(str(what.get("chu"))) and aim["digests"][i] not in state.warned_points:
             state.warned_points.add(aim["digests"][i])      # asked once: the same call again is meant
             return True, (f"CHƯA CHẠY thao tác nào. Điểm {[round(v) for v in points[i]]} đang nằm trên nút '{what['chu']}', bấm vào là ghi nhận ngay và thường không sửa được, "
@@ -91,9 +95,10 @@ async def under_the_points(box: Container, state: State, llm: LLM, on_reply, act
     return False, f" Dưới điểm bấm (đọc trên màn hình trước khi chạy): {'; '.join(named)}." if named else ""
 
 
+GATED = "gate"
 NAVIGATING = ("goto", "click", "double_click", "fill", "key", "scroll")
 ONE_BY_ONE = ("\n[{n} lần gọi liền chỉ xem mỗi lần một màn hình, mỗi lần mất khoảng 12 giây. Từ lần gọi tới hãy gộp 2-4 màn hình trong MỘT lần gọi. "
-              "Đọc tài liệu: scroll, screenshot, scroll, screenshot, scroll, screenshot. Xem các đối tượng còn lại: mở đối tượng 1, screenshot, "
+              "Đọc danh sách, tài liệu: read_page. Xem các đối tượng còn lại: mở đối tượng 1, screenshot, "
               "mở đối tượng 2, screenshot... (trình duyệt thì mở bằng goto, địa chỉ suy từ thanh địa chỉ trên ảnh, chỉ thay mã).]")
 
 
@@ -116,7 +121,7 @@ def stuck_note(state: State, steps: list[dict]) -> str:
 def pace_note(state: State, actions: list[dict]) -> str:
     """The model tends to look at one page per call and then runs out of time; it is told so every third time in a row."""
     kinds = [a.get("type") for a in actions if isinstance(a, dict)]
-    if kinds.count("screenshot") > 1 or not any(k in NAVIGATING for k in kinds):
+    if kinds.count("screenshot") > 1 or "read_page" in kinds or not any(k in NAVIGATING for k in kinds):
         state.single_looks = 0
         return ""
     state.single_looks += 1
@@ -137,19 +142,49 @@ def first_commit(steps: list[dict]) -> int:
     return shot + 1 if shot is not None else len(steps)
 
 
+READ = ("Các ảnh là những đoạn màn hình liên tiếp khi cuộn một hoặc vài trang phần mềm từ trên xuống. Trên cùng mỗi ảnh có dải vàng ghi số, ví dụ TRANG SO 07. "
+        "Với mỗi ảnh ghi một dòng \"=== <số trên dải vàng>\" rồi chép NGUYÊN VĂN mọi chữ trong phần nội dung, đủ dấu tiếng Việt, từng chữ số; bỏ qua thanh công cụ của trình duyệt "
+        "nhưng giữ địa chỉ trang. Bảng thì mỗi dòng một hàng, các ô cách nhau bằng \" | \". Giữ dấu ✓ ✗. Chữ bị gạch ngang viết trong ~~ ~~. Con dấu, chữ ký, nút bấm, hộp chọn ghi trong [ ]. "
+        "Dòng bị cắt nửa ở mép ảnh thì bỏ, nó có đủ ở ảnh kề. Chỗ không đọc được ghi [mờ]. Không thêm lời dẫn, không tóm tắt.")
+
+
+async def written_out(box: Container, llm: LLM, on_reply, paths: list[str]) -> str:
+    """The text of whole pages. Looked at a few screens per call, a long list took ten calls and was scrolled through again and
+    again, because old pictures leave the conversation while text stays."""
+    images = await box.images(paths)
+
+    async def one(at: int) -> str:
+        try:
+            reply = await llm.call([image_message(READ, images[at:at + 6])], role=llm.config.model_read_page, max_tokens=8000, on_reply=on_reply)
+            return reply.content.strip()
+        except (openai.APIError, OutOfTime, ContextTooLong) as e:
+            return f"[ảnh {at + 1} đến {min(at + 6, len(images))}: chưa đọc được ({type(e).__name__}), tự cuộn và chụp để xem]"
+
+    parts = await asyncio.gather(*(one(at) for at in range(0, len(images), 6)))
+    return ("\n\n### Chữ đọc được bằng read_page (hai ảnh kề nhau chồng lên nhau một đoạn, nên dòng cuối ảnh trước có thể lặp lại ở đầu ảnh sau; "
+            "số quyết định kết quả, con dấu, chữ ký thì nhìn lại trên ảnh)\n" + "\n".join(parts))
+
+
+FIRST_REVIEW = (load("gate") + "\nFORM VỪA ĐIỀN VẪN CÒN TRÊN MÀN HÌNH nhưng chưa lưu, rời trang là mất. Nếu riêng đối tượng này đã chắc thì gọi lại y nguyên "
+                "lần vừa rồi NGAY để lưu nó, sau đó mới mở các đối tượng khác còn thiếu dữ kiện.")
+
+
 async def gui(box: Container, state: State, actions=None, note: str = "", zoom=None, commits: bool = False, llm: LLM | None = None,
               on_reply=None) -> ToolResult:
     if isinstance(actions, str):
         actions = json.loads(actions, strict=False)
-    actions = [actions] if isinstance(actions, dict) else actions or []
-    commits = commits or any(isinstance(a, dict) and a.pop("commits", False) for a in actions)      # often written inside an action
+    actions = [dict(a) if isinstance(a, dict) else a for a in ([actions] if isinstance(actions, dict) else actions or [])]
+    commits = commits or any(isinstance(a, dict) and (a.pop("commits", False) or a.get("type") == "commits") for a in actions)      # often written inside an action
+    actions = [a for a in actions if not (isinstance(a, dict) and a.get("type") == "commits")]
     if note:
         state.facts.append(note)
     if commits and state.gate():
-        return ToolResult(load("gate") + "\nFORM VỪA ĐIỀN VẪN CÒN TRÊN MÀN HÌNH nhưng chưa lưu, rời trang là mất. Nếu riêng đối tượng này đã chắc thì gọi lại y nguyên "
-                          "lần vừa rồi NGAY để lưu nó, sau đó mới mở các đối tượng khác còn thiếu dữ kiện.", ok=False)
+        return ToolResult(FIRST_REVIEW, ok=False)
     steps = [with_xy(a) for a in actions if isinstance(a, dict)]
     stop, under = await under_the_points(box, state, llm, on_reply, steps, commits) if llm else (False, "")
+    if stop and under == GATED:
+        state.gate()
+        return ToolResult(FIRST_REVIEW.replace("lần vừa rồi NGAY", "lần vừa rồi NGAY, thêm commits: true,"), ok=False)
     if stop:
         now = await box.helper("gui", {"actions": [], "zoom": None, "scale": "permille"}, 60)
         return ToolResult(under, False, await box.images(now.get("images", [])))
@@ -162,4 +197,6 @@ async def gui(box: Container, state: State, actions=None, note: str = "", zoom=N
     tip = CLIPPED if any(a.get("type") in ("fill", "type") and len(str(a.get("text") or "")) >= 25 for a in steps) else ""
     tip += stuck_note(state, steps)
     tip += pace_note(state, steps) if done["ok"] and not commits else ""
+    if done.get("pages") and llm:
+        tip += await written_out(box, llm, on_reply, done["pages"])
     return ToolResult(done["text"] + under + tip, done["ok"], await box.images(done.get("images", [])))

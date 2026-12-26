@@ -170,9 +170,10 @@ class LLM:
         return body
 
     async def call(self, messages: list[dict], *, role: str, effort: str = "off", tools: list[dict] | None = None,
-                   tool_choice: str | None = None, max_tokens: int | None = None, on_reply=None) -> Reply:
+                   tool_choice: str | None = None, max_tokens: int | None = None, on_reply=None, think_only: bool = False) -> Reply:
         """One answer from a model. `on_reply` sees every answer received, including a discarded one, so that the
-        trajectory holds each response id. Gateway errors that outlast the retries surface under their own class."""
+        trajectory holds each response id. Gateway errors that outlast the retries surface under their own class. think_only: an
+        answer whose reasoning used up all the room is returned empty instead of being asked for without reasoning."""
         failures, limited, grown = 0, 0, False
         pictures = any(isinstance(m.get("content"), list) for m in messages[-2:])     # reading pictures takes longer to start
         while True:
@@ -198,7 +199,7 @@ class LLM:
                     raise
                 continue
             except RETRYABLE as e:
-                failures += 1
+                failures += getattr(e, "asked", 1)
                 wait = 0.0 if isinstance(e, openai.APITimeoutError) else self.wait_before_retry(e, failures)
                 self.logger.warning("gateway: %s, lần %d", type(e).__name__, failures)
                 if failures >= 8 or self.clock.left() < wait + 30:
@@ -221,18 +222,57 @@ class LLM:
             reply = self.parse(response, effort, time.monotonic() - started, tools)
             if on_reply:
                 on_reply(reply)
-            if reply.finish_reason == "length" and not reply.tool_calls and not reply.content.strip() and not grown:
+            if reply.finish_reason == "length" and not reply.tool_calls and not reply.content.strip() and not grown and not think_only:
                 # Reasoning used up all the room: leave it out and allow a longer answer.
                 grown, effort, max_tokens = True, "off", 10_000
                 continue
             return reply
 
-    async def answer(self, messages: list[dict], body: dict, first_word: float):
-        """Collect a streamed answer. Streaming shows early that a request is stuck in the gateway's queue, which happens
+    async def answer(self, messages: list[dict], body: dict, first_word: float) -> Assembled:
+        """One answer. Most begin within 9 seconds and a few hang for half a minute, so after a while of silence the same question
+        is asked a second time and whichever begins first is kept."""
+        attempts: list[asyncio.Task] = []
+        answers: list[Assembled] = []
+
+        def ask() -> None:
+            answers.append(Assembled())
+            attempts.append(asyncio.create_task(self.collect(messages, body, first_word, answers[-1])))
+
+        async def begun() -> asyncio.Task | None:
+            """The attempt that answers first; None when all failed."""
+            while True:
+                for task, answer in zip(attempts, answers):
+                    if answer.waited or task.done() and not task.cancelled() and task.exception() is None:
+                        return task
+                if all(task.done() for task in attempts):
+                    return None
+                await asyncio.sleep(0.05)
+
+        try:
+            ask()
+            try:
+                winner = await asyncio.wait_for(begun(), self.config.hedge_after)
+            except TimeoutError:
+                ask()
+                winner = await begun()
+            try:
+                return await (winner or attempts[0])
+            except openai.APITimeoutError as e:
+                e.asked = 1 if winner else len(attempts)
+                raise
+        finally:
+            for task in attempts:
+                task.cancel()
+            await asyncio.wait(attempts, timeout=2)
+            for task in attempts:       # read, so that asyncio does not report it as never looked at
+                if task.done() and not task.cancelled():
+                    task.exception()
+
+    async def collect(self, messages: list[dict], body: dict, first_word: float, answer: Assembled) -> Assembled:
+        """Read a streamed answer. Streaming shows early that a request is stuck in the gateway's queue, which happens
         now and then and would otherwise cost the whole call timeout."""
         silent = httpx.Request("POST", "http://gateway")
         room = max(5.0, min(self.config.call_timeout, self.clock.left() - 3))
-        answer = Assembled()
         try:
             loop = asyncio.get_running_loop()
             begin = loop.time()
@@ -241,7 +281,7 @@ class LLM:
                 stream = await self.client.chat.completions.create(messages=messages, timeout=room, **body)
                 async for chunk in stream:
                     limit.reschedule(min(end, loop.time() + self.config.stall_timeout))
-                    answer.waited = answer.waited or loop.time() - begin
+                    answer.waited = answer.waited or max(0.01, loop.time() - begin)
                     answer.add(chunk)
         except TimeoutError as e:
             raise openai.APITimeoutError(silent) from e

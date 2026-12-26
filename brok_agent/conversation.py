@@ -12,8 +12,12 @@ def image_part(data: bytes) -> dict:
     return {"type": "image_url", "image_url": {"url": f"data:image/{kind};base64,{base64.b64encode(data).decode()}"}}
 
 
-def image_message(text: str, images: list[bytes]) -> dict:
-    return {"role": "user", "content": [*(image_part(i) for i in images), {"type": "text", "text": text}]}
+def image_message(text: str, images: list[bytes], labels: list[str] | None = None) -> dict:
+    """Pictures, then the text. With labels each picture follows its own name, so that the model cannot mix them up."""
+    parts = [image_part(i) for i in images]
+    if labels:
+        parts = [part for label, picture in zip(labels, parts) for part in ({"type": "text", "text": label}, picture)]
+    return {"role": "user", "content": [*parts, {"type": "text", "text": text}]}
 
 
 def has_image(message: dict) -> bool:
@@ -78,6 +82,13 @@ class Conversation:
         if len(self.turns) > 2 and has_image(self.head[1]):
             self.head[1] = without_images(self.head[1])
 
+    def forget_repeats(self, same) -> None:
+        """Leave only the newest of the turns whose single call is `same` (a test on its arguments, as text). A row of equal turns in
+        the history makes the model write the same once more, however clearly it is told not to."""
+        calls = [turn[0].get("tool_calls") or [] for turn in self.turns]
+        found = [n for n, made in enumerate(calls) if len(made) == 1 and same(made[0]["function"]["arguments"])]
+        self.turns = [turn for n, turn in enumerate(self.turns) if n not in found[:-1]]
+
     def shrink(self, limit: int = 700) -> None:
         """Cheap step: shorten tool results outside the newest turns."""
         for turn in self.turns[:-self.keep_turns]:
@@ -87,7 +98,10 @@ class Conversation:
 
     async def compact(self, summarise, limit: int, *, force: bool = False) -> None:
         """`summarise(text)` returns a summary. Used only when shortening alone does not make enough room."""
-        if not force and size(self.messages()) < limit:
+        now = size(self.messages())
+        if not force and now < limit:
+            if now >= limit * 0.7:      # long prompts use up the tokens of the minute, so old results are cut well before the limit
+                self.shrink(1500)
             return
         self.shrink()
         if not force and size(self.messages()) < limit * 0.8:
