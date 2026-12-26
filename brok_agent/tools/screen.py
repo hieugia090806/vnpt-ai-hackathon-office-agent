@@ -261,6 +261,8 @@ async def gui(box: Container, state: State, actions=None, note: str = "", zoom=N
     ):
         return ToolResult("Đã thấy đúng trạng thái của mã này. Không bấm lại.", False)
     attempt = (clean(entity), label(button)) if commits and entity.strip() and button.strip() else None
+    if commits and entity and state.exceeds_scope([clean(entity)]):
+        return ToolResult("Chưa bấm. " + state.selection_note(), False)
     if attempt and attempt in state.screen_attempts:
         return ToolResult("Đã thử nút này cho mã đã chọn. Đọc lại trạng thái trước khi xử lý tiếp.", False)
     if commits and state.last_model and not state.last_model.endswith("v-pro"):
@@ -317,6 +319,8 @@ async def gui(box: Container, state: State, actions=None, note: str = "", zoom=N
         if not before and frame:
             state.last_commit = (frame, without_capture(steps), entity, label(button))
         state.writes[key] = "attempted" if done["ok"] else "unknown"
+        if state.selection_limit and entity:
+            state.selections[key] = clean(entity)
         if entity.strip() and expected.strip():
             state.screen_targets[key] = (entity, expected, field)
         under += f" {key} chưa xác minh. Xem hộp thoại và dùng read_page trên bảng sau ghi để kiểm tra."

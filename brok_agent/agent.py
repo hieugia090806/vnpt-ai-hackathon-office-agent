@@ -161,6 +161,9 @@ class Run:
         self.seen = await planner.look(self.box, self.instruction, self.llm, self.recorder("transcribe"))
         self.state.kind = kind = self.seen.kind
         self.state.origin = self.seen.origin
+        if kind in ("web", "screen"):
+            self.state.selection_limit = planner.selection_limit(self.instruction)
+        self.state.form_routes.update(self.seen.form_routes)
         self.state.frame = self.seen.signature
         self.last_images = self.seen.images
         self.plan = await planner.make_plan(self.llm, self.instruction, self.seen, self.recorder("plan"))
@@ -169,6 +172,8 @@ class Run:
         self.state.memory.record("look", self.seen.text)
         first = f"# Đề bài\n{self.instruction}\n\n# Kế hoạch\n{self.plan.text()}\n\n# Xem trước máy làm việc\n{self.seen.text}"
         first += "\n# Mã yêu cầu cho finish\n" + self.state.memory.outline()
+        if self.state.selection_limit:
+            first += "\n" + self.state.selection_note()
         self.talk = Conversation(f"{load('system')}\n\n{load(kind)}",
                                  image_message(first, self.seen.images) if self.seen.images else {"role": "user", "content": first},
                                  keep_turns=self.config.keep_turns, keep_images=1 if kind == "screen" else self.config.keep_images)
@@ -272,6 +277,8 @@ class Run:
                 self.talk.evidence = (f"Trạng thái ghi {dict(Counter(self.state.writes.values()))}, đang giữ {len(self.state.held)}. "
                                       f"Trang lỗi {sorted(self.state.invalid_urls)[:6]}. Dùng recall để tìm nguyên văn.\n"
                                       + memory.outline()[:2000] + "\n" + memory.recall(limit=1200))
+            if self.state.selection_limit:
+                self.talk.evidence = self.state.selection_note() + "\n" + self.talk.evidence
             try:
                 reply = await self.llm.call(self.talk.messages(), role=role, effort="off" if choice else effort, tools=self.tools,
                                             tool_choice=choice, on_reply=keep)

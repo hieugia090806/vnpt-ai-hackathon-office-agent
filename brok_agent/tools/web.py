@@ -42,7 +42,7 @@ HTTP_REQUEST = {
             },
             "verify": {
                 "type": "array",
-                "description": "Đọc lại sau POST. Mỗi mục chỉ rõ Wn, trang GET, mã đối tượng, trạng thái cần thấy trên cùng dòng.",
+                "description": "Dùng riêng sau POST, tự GET mới, không kèm requests. Mỗi mục chỉ rõ Wn, trang GET, mã đối tượng, trạng thái cần thấy trên cùng dòng.",
                 "items": {
                     "type": "object",
                     "required": ["write", "url", "entity", "expected"],
@@ -80,6 +80,33 @@ def signature(request: dict) -> str:
     return f"{target} {json.dumps(body, ensure_ascii=False, sort_keys=True)}"
 
 
+def posted_entity(request):
+    payload = request.get("data") or request.get("json") or {}
+    ids = [str(v).strip() for k, v in payload.items()
+           if (str(k).casefold() in ("id", "code", "ref", "ma") or str(k).casefold().endswith("_id"))
+           and type(v) in (str, int) and str(v).strip()]
+    return ids[0] if len(ids) == 1 else None
+
+
+def remember_routes(state, results):
+    for result in results:
+        if page := result.get("form_page"):
+            state.form_routes.pop(page, None)
+            if result.get("form_route"):
+                state.form_routes[page] = result["form_route"]
+
+
+def duplicate_reads(origin, requests, verify):
+    """A verify already performs a fresh GET. Only absorb strictly identical, bodyless reads."""
+    if not isinstance(verify, list) or not isinstance(requests, list) or not 1 <= len(requests) <= MOST:
+        return False
+    urls = {urljoin(origin, c["url"]) for c in verify
+            if isinstance(c, dict) and isinstance(c.get("url"), str) and c["url"].strip()}
+    return all(isinstance(r, dict) and set(r) <= {"url", "method"} and r.get("method", "GET") == "GET"
+               and isinstance(r.get("url"), str) and r["url"].strip() and urljoin(origin, r["url"]) in urls
+               for r in requests)
+
+
 async def http_request(
     box: Container,
     state: State,
@@ -91,8 +118,8 @@ async def http_request(
     verify=None,
 ) -> ToolResult:
     if verify is not None:
-        if requests or requests_file or send_held:
-            return ToolResult("verify phải dùng riêng.", False)
+        if requests_file or send_held or (requests and not duplicate_reads(state.origin, requests, verify)):
+            return ToolResult("verify đã tự GET. Gọi lại chỉ với verify, bỏ requests, requests_file và send_held.", False)
         return await read_back(box, state, verify)
     if send_held and (requests or requests_file):
         return ToolResult("send_held không kèm requests.", False)
@@ -126,6 +153,11 @@ async def http_request(
             return ToolResult(f"Chưa gửi cả lô. Yêu cầu {n}. {problem}", False)
         if state.origin:
             r["url"] = urljoin(state.origin, r["url"])
+        if r["method"] == "POST" and r.get("data") and (route := state.form_routes.get(r["url"])):
+            if sorted(r["data"]) == route["fields"]:
+                return ToolResult(
+                    f"Chưa gửi cả lô. Đây là trang chứa form. Form POST có đúng các trường này "
+                    f"chỉ tới {route['action']}. Kiểm tra action và trường ẩn mới nhất rồi lập lại yêu cầu.", False)
         reason = reason or r.get("reason")  # models often put it inside the request
     if grep:
         re.compile(grep)
@@ -143,6 +175,10 @@ async def http_request(
     skipped = f"Đã chặn {len(requests) - len(unique)} thao tác trùng.\n" if len(requests) != len(unique) else ""
     requests = unique
     if writes:
+        if state.selection_limit:
+            entities = [entity for r in writes if (entity := posted_entity(r))]
+            if state.exceeds_scope(entities):
+                return ToolResult("Đã chặn cả lô vượt phạm vi. " + state.selection_note(), False)
         if state.last_model and not state.last_model.endswith("v-pro"):
             state.decide_next = True
             return ToolResult("Chưa gửi. Cần Pro rà soát.", False)
@@ -161,6 +197,8 @@ async def http_request(
         # No response, cancellation or a partial batch must never make replay automatic.
         for r in writes:
             state.writes[signature(r)] = "unknown"
+            if state.selection_limit and (entity := posted_entity(r)):
+                state.selections[signature(r)] = entity
     done = await box.helper(
         "http",
         {
@@ -172,6 +210,7 @@ async def http_request(
         min(150, 30 * len(requests) + 10),
     )
     results = done.get("results") or []
+    remember_routes(state, results)
     waiting = {signature(r): r for r in state.held if signature(r) in state.confirmations.values()}
     notes = []
     ok = done.get("ok", False) and len(results) == len(requests)
@@ -193,6 +232,7 @@ async def http_request(
             waiting[signature(next_request)] = next_request
             state.confirmations[key] = signature(next_request)
             del state.writes[key]
+            state.selections.pop(key, None)
             verdict = "CHƯA LƯU"
         else:
             verdict = (
@@ -245,6 +285,7 @@ async def read_back(box, state, checks):
         {"requests": [{"method": "GET", "url": url} for url in urls], "read_back": True, "max_chars": 5000},
         min(120, 30 * len(urls)),
     )
+    remember_routes(state, done.get("results", []))
     pages = dict(zip(urls, done.get("results", [])))
     notes, ok = [], True
     for key, c in zip(targets, checks):

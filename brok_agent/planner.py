@@ -20,6 +20,7 @@ class Look:
     images: list[bytes] = field(default_factory=list)
     origin: str = ""
     signature: str = ""
+    form_routes: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -63,11 +64,36 @@ def expected_outputs(instruction: str) -> list[str]:
     return found
 
 
+def selection_limit(instruction: str) -> int | None:
+    """Only a single, explicit global selection. Never infer a count from eligibility."""
+    text = " ".join(instruction.casefold().split())
+    if re.search(r"\b(?:cho (?:mỗi|từng)|theo từng|mỗi nhóm|từng nhóm|mỗi loại|mỗi ngày|mỗi phòng|"
+                 r"mỗi đơn vị|mỗi chi nhánh|mỗi \w+ chọn|trên mỗi|for each|per|each|không chọn|đừng chọn|do not|"
+                 r"chọn thêm|thay thế|dự phòng|nếu không|at least|alternat\w*)\b", text):
+        return None
+    matches = re.findall(
+        r"\b(?:chọn|phê duyệt|duyệt|select|choose|approve)\s+"
+        r"(?:(?:duy nhất|đúng|tối đa|exactly|only|at most)\s+)?"
+        r"(một|hai|ba|bốn|năm|one|two|three|four|five|[1-9]\d?)\s+"
+        r"(?:dòng|hồ sơ|yêu cầu|đơn|phiếu|tuyến|người|nhân viên|ứng viên|đối tượng|phương án|"
+        r"mục|bản ghi|lô|rows?|records?|requests?|candidates?|routes?|entries|items?)\b"
+        r"(?!\s+(?:hoặc|đến|trong mỗi|or|to)\b)", text)
+    if len(matches) != 1:
+        return None
+    number = matches[0]
+    if number.isdigit():
+        return int(number)
+    for words in ("một hai ba bốn năm", "one two three four five"):
+        if number in words.split():
+            return words.split().index(number) + 1
+    return None
+
+
 async def look(box: Container, instruction: str, llm: LLM | None = None, on_reply=None) -> Look:
     done = await box.helper("look", {"instruction": instruction}, 120)
     if llm and done.get("scans"):
         done["text"] += "\n\n" + await transcribe(box, llm, on_reply, done["scans"], 36_000, instruction)
-    return Look(done["text"], done.get("kind", "files"), await box.images(done.get("images", [])), done.get("origin",""), done.get("signature", ""))
+    return Look(done["text"], done.get("kind", "files"), await box.images(done.get("images", [])), done.get("origin",""), done.get("signature", ""), done.get("form_routes", {}))
 
 
 def strings(value) -> list[str]:

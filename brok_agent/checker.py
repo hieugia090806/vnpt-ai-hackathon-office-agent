@@ -50,6 +50,7 @@ def single_sheets(instruction: str, outputs: list[str]) -> dict[str, str]:
 
 async def check_files(box: Container, outputs: list[str], instruction: str = "") -> CheckResult:
     done = await box.helper("check", {"outputs": outputs, "samples": sample_codes(instruction),
+                                      "order_hint": instruction if len(outputs) == 1 else "",
                                       "single_sheets": single_sheets(instruction, outputs)}, 100)
     if "problems" not in done:      # the check itself failed: unknown is not the same as wrong
         return CheckResult([], f"(không kiểm được bằng mã: {done['text'][:300]})", available=False)

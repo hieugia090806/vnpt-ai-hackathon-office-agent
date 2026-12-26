@@ -130,6 +130,23 @@ class State:
     screen_attempts: set[tuple[str, str]] = field(default_factory=set)
     screen_targets: dict[str, tuple[str, str, str]] = field(default_factory=dict)
     origin: str = ""
+    form_routes: dict = field(default_factory=dict)
+
+    selection_limit: int | None = None
+    selections: dict[str, str] = field(default_factory=dict)
+
+    def selection_note(self):
+        if not self.selection_limit:
+            return ""
+        picked = {v for k, v in self.selections.items() if self.writes.get(k) != "rejected"}
+        return (f"Giới hạn toàn bài {self.selection_limit} đối tượng. Đã thử {len(picked)}. "
+                "Điều kiện chỉ để lọc ứng viên. Đủ số lượng thì chỉ đọc lại, không ghi thêm.")
+
+    def exceeds_scope(self, entities):
+        if not self.selection_limit:
+            return False
+        picked = {v for k, v in self.selections.items() if self.writes.get(k) != "rejected"}
+        return len(picked.union(entities)) > self.selection_limit
 
     def gate(self) -> bool:
         """True when the first write has to wait for a review of all decisions."""

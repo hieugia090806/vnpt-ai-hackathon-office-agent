@@ -531,6 +531,7 @@ class Compact(html.parser.HTMLParser):
     def field(self, name, note):
         if self.form is not None and name:
             self.form["fields"].append(f"{name}{note}")
+            self.form.setdefault("names", []).append(name)
 
     def handle_starttag(self, tag, attrs):
         a = {k: v or "" for k, v in attrs}
@@ -793,12 +794,30 @@ def url_origin(url):
     return "{0.scheme}://{0.netloc}".format(urllib.parse.urlsplit(url))
 
 
+def post_routes(parsed, final):
+    """Cache only routes and input names, never field contents. Skip ambiguous forms."""
+    forms = [f for f in parsed.forms if f["method"] == "POST"]
+    if len(forms) != 1:
+        return {}
+    form = forms[0]
+    names = sorted(set(form.get("names", [])))
+    if not names or len(names) > 64 or any(len(name) > 128 for name in names):
+        return {}
+    if any("formaction" in attrs or "formmethod" in attrs for attrs, _ in form.get("buttons", [])):
+        return {}
+    action = urllib.parse.urljoin(final, form["action"])
+    if url_origin(action) != url_origin(final) or action == final or len(action) > 2048:
+        return {}
+    return {"action": action, "fields": names}
+
+
 class Overview:
     """Reads a business web app once (GET only) so that the model does not have to discover it page by page."""
 
     def __init__(self, start, seconds=30, max_pages=600):
         self.start, self.end, self.left = absolute(start), time.monotonic() + seconds, max_pages
         self.origin = url_origin(self.start)
+        self.form_routes = {}
         self.pages, self.tables, self.data, self.files, self.posts, self.missed, self.scripts = {}, {}, {}, {}, {}, {}, []
         (SITE / "files").mkdir(parents=True, exist_ok=True)
 
@@ -847,6 +866,8 @@ class Overview:
                     continue
                 source = body.decode("utf-8", "replace")
                 view = compact(source)
+                if len(self.form_routes) < 128 and (route := post_routes(view, final)):
+                    self.form_routes[final] = route
                 path = url[len(self.origin):] or "/"
                 self.pages[path], self.tables[path] = PAGER.sub(" …", view.text()), view.tables
                 for form in view.forms:
@@ -1002,9 +1023,11 @@ def site():
     return data or json.loads((SITE / "pages.json").read_text("utf-8"))
 
 
-def overview(url, budget=16000, seconds=20):
+def overview(url, budget=16000, seconds=20, routes=None):
     site_view = Overview(url, seconds)
     site_view.crawl()
+    if routes is not None:
+        routes.update(site_view.form_routes)
     if len(site_view.pages) <= 2 and site_view.scripts:
         site_view.read_api()
     papers = []
@@ -1116,6 +1139,9 @@ def cmd_http(a):
             raw = body.decode("utf-8", "replace")
             parsed = compact(raw) if "html" in kind else None
             text = parsed.text() if parsed else raw
+            if parsed and method == "GET" and status == 200:
+                results[-1]["form_page"] = final
+                results[-1]["form_route"] = post_routes(parsed, final)
             if parsed and method != "GET" and status < 400 and (again := confirmation(parsed, r, final)):
                 results[-1]["confirm"] = again
             if method == "GET" and a.get("read_back"):
@@ -1609,6 +1635,7 @@ def cmd_look(a):
         text = clip(text, cap)
         budget -= len(text)
         out.append(f"\n### {path}\n{text}")
+    routes = {}
     if kind == "web":
         seen_urls = []
         for url in list(dict.fromkeys(re.findall(r"https?://[\w.-]+(?::\d+)?[^\s`\"')<>,]*", instruction)))[:3]:
@@ -1623,12 +1650,13 @@ def cmd_look(a):
             seen_urls.append(url)
             (HOME / "origins.txt").write_text("\n".join(url_origin(u) for u in seen_urls))
             try:
-                out.append("\n" + overview(url, budget=max(12_000, budget)))
+                out.append("\n" + overview(url, budget=max(12_000, budget), routes=routes))
             except Exception as e:
                 out.append(f"\n### Trang {url} -> lỗi {type(e).__name__}: {e}")
     result = {"ok": True, "text": "\n".join(out), "kind": kind, "screen": screen, "images": [], "scans": scanned()}
     if kind == "web" and seen_urls:
         result["origin"] = seen_urls[0]
+        result["form_routes"] = routes
     if screen:
         result["size"] = list((HttpScreen if screen == "http" else LocalScreen).size)
         try:
@@ -1688,6 +1716,72 @@ def formula_errors(path):
     return bad, [f"{c.coordinate}={v}" for c, v in values[:40]]
 
 
+def table_order(instruction, rows):
+    """Report a first inversion, without reordering output or guessing a missing primary key."""
+    if not instruction or len(instruction) > 50_000:
+        return
+    def fold(s):
+        text = unicodedata.normalize("NFD", str(s).casefold()).replace("đ", "d")
+        return " ".join(re.sub(r"[\W_]+", " ", "".join(c for c in text if not unicodedata.combining(c))).split())
+
+    direction = r"\b(giảm(?: dần)?|tăng(?: dần)?|descending|ascending|desc|asc)\b"
+    phrases = []
+    for clause in re.split(r"[.;\n]", instruction.casefold()):
+        first = re.search(direction, clause)
+        if not first:
+            continue
+        prefix = clause[:first.start()]
+        if re.search(r"\b(từng nhóm|mỗi nhóm|per group|within|mỗi đơn vị|từng đơn vị|each group)\b", clause):
+            continue
+        if re.search(r"\b(không|đừng|not|never|từng nhóm|mỗi nhóm|per group|within|nếu|nội bộ nhóm)\b", prefix.rsplit(",", 1)[-1]):
+            continue
+        order = re.search(r"\b(?:sắp(?: xếp)?|xếp theo|sort(?:ed)?|order(?:ed)?)\b", prefix)
+        rest = clause[first.end():]
+        if not order and not (re.match(r"\s*(?:rồi|sau đó|then)\b", rest) and re.search(direction, rest)):
+            continue
+        prefix = prefix[order.end():] if order else prefix.rsplit(",", 1)[-1]
+        if re.search(r"\b(?:rồi|sau đó|then|hòa|hoà|tie|ties)\b|,", prefix):
+            continue
+        field = fold(re.sub(r"^\s*(?:(?:theo|by)\s+)?(?:cột\s+)?", "", prefix))
+        if field:
+            phrases.append((field, first[1]))
+    if len(set(phrases)) != 1:
+        return
+    field, how = phrases[0]
+    it = iter(rows)
+    header = list(next(it, ()))
+    names = [fold(c) if c is not None else "" for c in header]
+    # A multiword numeric column can be followed by a qualifier in prose.
+    hits = [i for i, name in enumerate(names) if name == field]
+    if not hits:
+        hits = [i for i,name in enumerate(names) if " " in name and field.startswith(name + " ")]
+    if len(hits) != 1:
+        return
+    i = hits[0]
+    down = how.startswith(("giảm", "desc"))
+    previous = None
+    problem = None
+    for line,row in enumerate(it, 2):
+        if line > 20000 or len(row) != len(header):
+            return
+        raw = str(row[i]).strip()
+        if re.fullmatch(r"[+-]?(?:0|[1-9][0-9]{0,24})(?:\.\d{1,2})?", raw):
+            value = Decimal(raw)
+        elif re.fullmatch(r"\d{4}-\d{2}-\d{2}|[A-Z]+[-_]?\d+",raw) and names[i] == field:
+            value = raw
+        else:
+            return
+        if previous is not None:
+            if type(previous) != type(value) or (isinstance(value,str) and len(previous)!=len(value)):
+                return
+            if problem is None and (previous < value if down else previous > value):
+                problem = (f"Kiểm tra thứ tự cột {header[i]!r} theo yêu cầu '{field} {how}'. "
+                           f"Dòng {line-1} và {line} có {previous} rồi {value}. "
+                           "Đối chiếu khóa chính và khóa phụ với đề, chỉ sắp lại khi đúng là sai thứ tự.")
+        previous = value
+    return problem
+
+
 def cmd_check(a):
     problems, notes, unchecked = [], [], []
     before, after = json.loads((HOME / "goc.json").read_text()), snapshot()
@@ -1721,6 +1815,9 @@ def cmd_check(a):
                 for ws in book:
                     notes.append(f"{ws.title}: {ws.max_row} dòng, {ws.max_column} cột")
                 titles = book.sheetnames
+                if len(titles) == 1 and a.get("order_hint"):
+                    if issue := table_order(a["order_hint"], book.worksheets[0].values):
+                        problems.append(f"{name}: {issue}")
                 book.close()
                 required = a.get("single_sheets", {}).get(name)
                 if required and titles != [required]:
@@ -1765,6 +1862,8 @@ def cmd_check(a):
                     widths = {len(r) for r in csv.reader(io.StringIO(text), dialect, strict=True) if r}
                     if len(widths) > 1:
                         problems.append(f"{name}: các dòng có số cột khác nhau {sorted(widths)}; giá trị chứa dấu phẩy phải nằm trong ngoặc kép.")
+                    elif issue := table_order(a.get("order_hint"), csv.reader(io.StringIO(text), dialect)):
+                        problems.append(f"{name}: {issue}")
                 notes.append(f"{name}:\n{clip(text, 4000)}")
         except (ImportError, FileNotFoundError):
             unchecked.append(name)
