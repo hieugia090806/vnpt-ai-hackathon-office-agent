@@ -127,6 +127,7 @@ class State:
     gate_pending: bool = False
     last_model: str = ""
     last_commit: tuple | None = None
+    screen_attempts: set[tuple[str, str]] = field(default_factory=set)
     screen_targets: dict[str, tuple[str, str, str]] = field(default_factory=dict)
     origin: str = ""
 

@@ -72,7 +72,12 @@ def signature(request: dict) -> str:
         for name, value in parse_qsl(urlencode(request.get("data") or {}, doseq=True), keep_blank_values=True):
             fields.setdefault(name, []).append(value)
         body = {"form": fields}
-    return f"{urldefrag(request['url'])[0]} {json.dumps(body, ensure_ascii=False, sort_keys=True)}"
+    url = urlsplit(urldefrag(request["url"])[0])
+    # Stable key sort keeps the transmitted order of repeated fields.
+    params = parse_qsl(url.query, keep_blank_values=True, errors="surrogateescape")
+    query = urlencode(sorted(params, key=lambda item: item[0]), errors="surrogateescape")
+    target = url._replace(query=query).geturl()
+    return f"{target} {json.dumps(body, ensure_ascii=False, sort_keys=True)}"
 
 
 async def http_request(

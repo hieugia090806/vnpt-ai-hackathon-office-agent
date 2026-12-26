@@ -79,10 +79,24 @@ def amount(value, locale=None):
         if not number.is_finite():
             raise ValueError("non-finite")
         return number
-    raw = str(value).strip().replace("\u00a0", " ")
-    raw = re.sub(r"(?i)^([$₫]|VND|USD)\s*|\s*(₫|đ|VND|USD)$", "", raw).strip()
-    if raw.startswith("(") and raw.endswith(")"):
-        raw = "-" + raw[1:-1]
+    raw = str(value).strip().replace("\u00a0", " ").replace("\u202f", " ").replace("−", "-")
+    unit = r"(?:[$₫]|VN[ĐD]|USD|đồng|đ)"
+    # Accept one currency marker and one sign, in either nesting order.
+    sign = ""
+    currency = False
+    for _ in range(2):
+        if not currency and (m := re.search(rf"^{unit}|{unit}$", raw, re.I)):
+            raw = (raw[:m.start()] + raw[m.end():]).strip()
+            currency = True
+        elif not sign and raw.startswith("(") and raw.endswith(")"):
+            raw, sign = raw[1:-1].strip(), "-"
+        elif not sign and raw.endswith("-"):
+            raw, sign = raw[:-1].strip(), "-"
+        elif not sign and raw.startswith(("+", "-")):
+            raw, sign = raw[1:].strip(), raw[0]
+    if raw.startswith(("+", "-")):
+        raise ValueError("Multiple signs")
+    raw = sign + raw
     values = []
     for language, group, decimal in (("vi", ".", ","), ("en", ",", ".")):
         if locale and language != locale:
@@ -120,6 +134,15 @@ def office_date(value, order=None):
     if not isinstance(value, str) or order not in (None, "dmy", "mdy"):
         raise ValueError("Expected a date and an optional dmy or mdy order")
     value = value.strip()
+    if stamp := re.fullmatch(r"(.+?)[T ](\d{2}:\d{2}(?::\d{2})?)", value):
+        from datetime import time as local_time
+        local_time.fromisoformat(stamp[2])
+        value = stamp[1].strip()
+    if written := re.fullmatch(r"ngày\s+(\d{1,2})\s+tháng\s+(\d{1,2})\s+năm\s+(\d{4})", value, re.I):
+        return date(int(written[3]), int(written[2]), int(written[1]))
+    value = re.sub(r"(?<=\d)\s*([./-])\s*(?=\d)", r"\1", value)
+    if year_first := re.fullmatch(r"(\d{4})([./-])(\d{1,2})\2(\d{1,2})", value):
+        return date(int(year_first[1]), int(year_first[3]), int(year_first[4]))
     try:
         return date.fromisoformat(value)
     except ValueError:
@@ -145,7 +168,7 @@ def index_rows(records, columns):
     """NFC composite keys, no silent overwrite of duplicates, original rows unchanged."""
     result = {}
     for row in records:
-        key = tuple(unicodedata.normalize("NFC", str(row[c])).strip() if row[c] is not None else "" for c in columns)
+        key = tuple(" ".join(unicodedata.normalize("NFC", str(row[c]).replace("\u200b", "")).split()) if row[c] is not None else "" for c in columns)
         if not all(key) or key in result:
             raise ValueError(f"Missing or duplicate key {key}")
         result[key] = row
@@ -179,6 +202,8 @@ def validate_sheet(path, title, headers, count, unique=(), totals=None, formulas
 
 def decode(data):
     """Text and the encoding used; legacy Vietnamese encodings cannot be guessed safely, so they are only flagged."""
+    if data.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
+        return data.decode("utf-32", "replace"), "utf-32"
     if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
         return data.decode("utf-16", "replace"), "utf-16"
     try:
@@ -235,12 +260,17 @@ def cell_text(cell):
         text = repr(value) if isinstance(value, str) and (value != value.strip() or "\n" in value) else str(value)
         if isinstance(value, str) and re.fullmatch(r"[\d.,\s/-]+", value):
             text = f'"{value}"'
-    # Pure zero masks are common for stock and employee IDs. Never guess from a
-    # decimal, conditional, percentage, date or multi-section Excel format.
+    # Only zero placeholders, quoted literals and separators. Never infer dates or decimals.
     mask = getattr(cell, "number_format", "") or ""
-    if (type(value) in (int, float) and 0 <= value < 10**15 and int(value) == value
-            and re.fullmatch(r"0{2,64}", mask) and len(str(int(value))) < len(mask)):
-        text = f"{int(value):0{len(mask)}d} [số gốc: {value}]"
+    if type(value) in (int, float) and 0 <= value < 10**15 and int(value) == value and len(mask) <= 128:
+        tokens = re.findall(r'0|[- ]|"[^"\r\n]*"', mask)
+        width = tokens.count("0")
+        digits = str(int(value))
+        if "".join(tokens) == mask and 2 <= width <= 64 and len(digits) <= width:
+            padded = iter(digits.zfill(width))
+            shown = "".join(next(padded) if t == "0" else t.strip('"') for t in tokens)
+            if shown != digits:
+                text = f"{shown} [số gốc: {value}]"
     if cell.font is not None and cell.font.strike:
         text = f"~~{text}~~"
     if cell.comment:
@@ -302,8 +332,9 @@ def docx_paragraph(node):
     parts = []
     removed = {run for change in node.iter() if change.tag in (f"{W}del", f"{W}moveFrom")
                for run in change.iter(f"{W}r")}
+    controls = {f"{W}tab": "\t", f"{W}br": "\n", f"{W}cr": "\n"}
     for run in node.iter(f"{W}r"):
-        text = "".join(t.text or ("\t" if t.tag == f"{W}tab" else "") for t in run if t.tag in (f"{W}t", f"{W}tab", f"{W}delText"))
+        text = "".join((t.text or "") if t.tag in (f"{W}t", f"{W}delText") else controls.get(t.tag, "") for t in run)
         style = run.find(f"{W}rPr")
         strike = style is not None and any(
             style.find(f"{W}{n}") is not None and style.find(f"{W}{n}").get(f"{W}val", "1") not in ("0", "false") for n in ("strike", "dstrike"))
@@ -349,10 +380,26 @@ def read_pptx(path):
     """Text of each slide; the LibreOffice in the container has no slide module."""
     ns, out = "{http://schemas.openxmlformats.org/drawingml/2006/main}", []
     with zipfile.ZipFile(path) as z:
-        slides = [n for n in z.namelist() if re.fullmatch(r"ppt/(slides|notesSlides)/\w+?\d+\.xml", n)]
-        for name in sorted(slides, key=lambda n: (int(re.findall(r"\d+", n)[-1]), "notes" in n)):
-            lines = ["".join(t.text or "" for t in p.iter(f"{ns}t")) for p in ElementTree.fromstring(z.read(name)).iter(f"{ns}p")]
-            out.append(f"--- {name} ---\n" + "\n".join(line for line in lines if line.strip()))
+        import posixpath
+        manifest = "ppt/presentation.xml"
+        rels = "ppt/_rels/presentation.xml.rels"
+        if manifest in z.namelist() and rels in z.namelist():
+            targets = {r.get("Id"): posixpath.normpath(posixpath.join("ppt", r.attrib["Target"])).lstrip("/")
+                       for r in ElementTree.fromstring(z.read(rels))
+                       if r.get("Type", "").endswith("/slide") and r.get("TargetMode") != "External"}
+            ids = ElementTree.fromstring(z.read(manifest)).findall("{*}sldIdLst/{*}sldId")
+            slides = [targets[next(v for k, v in item.items() if k.endswith("}id"))] for item in ids]
+        else:
+            slides = sorted((n for n in z.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)),
+                            key=lambda n: int(re.findall(r"\d+", n)[-1]))
+        notes = sorted(n for n in z.namelist() if re.fullmatch(r"ppt/notesSlides/notesSlide\d+\.xml", n))
+        for name in slides + notes:
+            root = ElementTree.fromstring(z.read(name))
+            prefix = "[Ghi chú] " if name.startswith("ppt/notesSlides/") else ""
+            if root.get("show", "1").lower() in ("0", "false", "off"):
+                prefix = "[Slide ẩn] "
+            lines = ["".join(t.text or "" for t in p.iter(f"{ns}t")) for p in root.iter(f"{ns}p")]
+            out.append(f"--- {name} ---\n" + "\n".join(prefix + line for p in lines for line in p.splitlines() if line.strip()))
         media = [n for n in z.namelist() if n.startswith("ppt/media/")]
     if media:
         out.append(f"[LƯU Ý: tệp có {len(media)} ảnh nhúng: {media[:8]}; giải nén bằng unzip rồi xem bằng view_image]")
@@ -391,7 +438,7 @@ def read_any(path, pages=None, sheet=None, rows=None):
     else:
         with path.open("rb") as f:
             data = f.read(TEXT_LIMIT)
-    if b"\0" in data[:2000] and data[:2] not in (b"\xff\xfe", b"\xfe\xff"):
+    if b"\0" in data[:2000] and not data.startswith((b"\xff\xfe", b"\xfe\xff", b"\x00\x00\xfe\xff")):
         return f"[Tệp nhị phân, {path.stat().st_size} byte] {sh_text(['file', '-b', str(path)]) if shutil.which('file') else ''}"
     text, encoding = decode(data)
     if rows:
@@ -447,6 +494,9 @@ class Compact(html.parser.HTMLParser):
         self.spans = {}
         self.height = self.width = 1
         self.expanded = 0
+        self.header_rows = 0
+        self.header_only = False
+        self.submit = None
 
     @staticmethod
     def span(value, limit):
@@ -484,6 +534,11 @@ class Compact(html.parser.HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         a = {k: v or "" for k, v in attrs}
+        # HTML allows omitted end tags for cells and rows.
+        if tag in ("tr", "tbody", "tfoot", "thead") and self.row is not None:
+            self.handle_endtag("tr")
+        if tag in ("td", "th") and self.cell_open is not None:
+            self.handle_endtag("td")
         if tag in ("style", "script"):
             self.skip += 1
         elif tag in ("h1", "h2", "h3", "h4"):
@@ -495,13 +550,16 @@ class Compact(html.parser.HTMLParser):
         elif tag == "table":
             self.spans.clear()
             self.table = []
+            self.header_rows = 0
             self.put("\n")
         elif tag == "tr":
             self.row = []
+            self.header_only = True
             self.put("\n")
         elif tag in ("td", "th"):
             if self.row is not None:
                 self.carry()
+            self.header_only &= tag == "th"
             self.height = self.span(a.get("rowspan", "1"), 65534)
             self.width = max(1, self.span(a.get("colspan", "1"), 1000))
             self.cell_open = []
@@ -517,7 +575,9 @@ class Compact(html.parser.HTMLParser):
             self.forms.append(self.form)
             self.put("\n<form>")
         elif tag == "input":
-            kind = a.get("type", "text")
+            kind = a.get("type", "text").lower()
+            if kind == "submit" and self.form is not None:
+                self.form.setdefault("buttons", []).append((a, []))
             if self.form is not None and a.get("name"):
                 if kind == "hidden":
                     self.form["hidden"][a["name"]] = a.get("value", "")
@@ -541,10 +601,21 @@ class Compact(html.parser.HTMLParser):
             self.select = {"name": a.get("name"), "options": []}
         elif tag == "option" and self.select is not None:
             self.select["options"].append([a.get("value"), "", "selected" in a])
-        elif tag == "button" and a.get("name"):
+        elif tag == "button":
+            if self.form is not None and a.get("type", "submit").lower() == "submit":
+                self.submit = []
+                self.form.setdefault("buttons", []).append((a, self.submit))
+            if not a.get("name"):
+                return
             self.field(a["name"], f"={a.get('value', '')} (nút)")
 
     def handle_endtag(self, tag):
+        if tag in ("table", "thead", "tbody", "tfoot") and self.row is not None:
+            self.handle_endtag("tr")
+        if tag == "tr" and self.cell_open is not None:
+            self.handle_endtag("td")
+        if tag in ("button", "form"):
+            self.submit = None
         if tag in ("style", "script"):
             self.skip = max(0, self.skip - 1)
         elif tag in ("td", "th") and self.row is not None and self.cell_open is not None:
@@ -567,9 +638,18 @@ class Compact(html.parser.HTMLParser):
         elif tag == "tr" and self.row is not None:
             self.carry()
             if self.table is not None:
+                if self.header_only and self.row and self.header_rows == len(self.table):
+                    self.header_rows += 1
                 self.table.append(self.row)
             self.row = None
         elif tag == "table" and self.table is not None:
+            # Prefer unique leaf headers only for grouped, equally wide header rows.
+            n = self.header_rows
+            if 1 < n < len(self.table) and "" in self.table[0]:
+                leaf = self.table[n - 1]
+                if (all(leaf) and len({h.casefold() for h in leaf}) == len(leaf)
+                        and all(len(row) == len(leaf) for row in self.table[:n])):
+                    self.table[:n] = [leaf]
             self.tables.append(self.table)
             self.table = None
             self.put("\n")
@@ -593,6 +673,8 @@ class Compact(html.parser.HTMLParser):
     def handle_data(self, data):
         if self.skip:
             return
+        if self.submit is not None:
+            self.submit.append(data)
         if self.select is not None:
             if self.select["options"]:
                 self.select["options"][-1][1] += data
@@ -942,11 +1024,36 @@ def confirmation(parsed, request, final):
     fill in that repeats every field just sent and adds at least one. None when the answer is an ordinary page."""
     plain = lambda value: " ".join(str(value).split())
     sent = {k: v for k, v in (request.get("data") or {}).items() if not isinstance(v, (list, dict))}
+    matches = []
+    if not sent or len(sent) != len(request["data"]):
+        return None
     for form in parsed.forms:
         hidden = form["hidden"]
-        if sent and form["method"] == "POST" and not form["asks"] and set(hidden) > set(sent) and all(plain(hidden[k]) == plain(v) for k, v in sent.items()):
-            return {"url": urllib.parse.urljoin(final, form["action"]), "method": "POST", "data": {**hidden, **sent}}
-    return None
+        action = urllib.parse.urljoin(final, form["action"])
+        if (form["method"] != "POST" or form["asks"] or not set(hidden) > set(sent)
+                or any(plain(hidden[k]) != plain(v) for k, v in sent.items())
+                or urllib.parse.urlsplit(action)[:2] != urllib.parse.urlsplit(final)[:2]):
+            continue
+        data = {**hidden, **sent}
+        if buttons := form.get("buttons"):
+            choices = []
+            for attrs, chunks in buttons:
+                if any(k in attrs for k in ("disabled", "formaction", "formmethod", "form", "onclick")):
+                    continue
+                value = plain(attrs.get("value", "")).casefold()
+                name = plain("".join(chunks) or attrs.get("aria-label") or attrs.get("title") or value).casefold()
+                if name in {"xác nhận", "confirm", "đồng ý", "ok"} and value in {
+                    "", "confirm", "accept", "yes", "ok", "1", "true", "xác nhận", "đồng ý"
+                }:
+                    choices.append(attrs)
+            if len(choices) != 1:
+                continue
+            if key := choices[0].get("name"):
+                if key in data:
+                    continue
+                data[key] = choices[0].get("value", "")
+        matches.append({"url": action, "method": "POST", "data": data})
+    return matches[0] if len(matches) == 1 else None
 
 
 def read_records(parsed, kind, raw):
@@ -969,10 +1076,19 @@ def read_records(parsed, kind, raw):
             rows = json.loads(raw)
         except ValueError:
             return {"truncated": True}
-        if isinstance(rows, dict):
-            if any(rows.get(k) for k in ("next", "nextOffset", "hasMore", "has_more", "next_cursor")):
+        for _ in range(4):
+            if not isinstance(rows, dict):
+                break
+            if any(rows.get(k) for k in ("next", "nextOffset", "hasMore", "has_more", "next_cursor", "nextCursor")):
                 return {"truncated": True}
-            rows = rows.get("items", [rows])
+            children = [rows[k] for k in ("items", "results", "records", "data")
+                        if isinstance(rows.get(k), (dict, list))]
+            if not children:
+                rows = [rows]
+                break
+            if len(children) != 1:
+                return {"truncated": True}
+            rows = children[0]
         if not isinstance(rows, list) or len(rows) > 3000 or not all(isinstance(row, dict) for row in rows):
             return {"truncated": True}
         records = [{k: str(v) for k, v in row.items() if isinstance(v, (str, int, float))} for row in rows]

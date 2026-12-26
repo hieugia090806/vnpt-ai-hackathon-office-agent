@@ -68,7 +68,8 @@ def label(text):
     return clean(text).casefold()
 
 
-IDS = {"id", "ref", "reference", "code", "mã", "mã đơn", "mã phiếu", "mã yêu cầu", "mã hồ sơ", "ticket", "order id"}
+IDS = {"id", "ref", "reference", "code", "mã", "mã đơn", "mã phiếu", "mã yêu cầu", "mã hồ sơ",
+       "mã hóa đơn", "mã hoá đơn", "mã giao dịch", "mã chứng từ", "mã đơn hàng", "ticket", "order id"}
 STATES = {"status", "state", "decision", "trạng thái", "tình trạng", "quyết định"}
 
 

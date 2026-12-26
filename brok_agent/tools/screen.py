@@ -53,7 +53,7 @@ AIM = ("Mỗi ảnh là một mảnh màn hình phần mềm; điểm sắp bấ
        "Chỉ trả JSON: {\"anh\": [{\"chu\": \"nguyên văn nhãn, giữ dấu\", \"disabled\": false, \"loai\": \"nut|menu|o_nhap|hop_chon|dong|lien_ket|trong\"}, ...]}, đúng thứ tự ảnh. "
        "disabled=true nếu nút bị vô hiệu hoặc không đọc chắc. menu là mục điều hướng ở cột bên hoặc hàng đầu trang (thường là tên một trang, như 'Duyệt công nợ').")
 COMMITTING = re.compile(r"^\W*(?:không\s+|đồng ý\s+)?(duyệt|phê duyệt|chấp thuận|từ chối|bác|trả lại|trả về|gửi|lưu|ghi(?!\s*chú)|xác nhận|đồng ý|hoàn tất|đóng yêu cầu|cập nhật|xóa|hủy đơn|hủy phiếu|"
-                        r"thanh toán|hoàn tiền|chi trả|giải ngân|chuyển tiền|xuất kho|nhập kho|đặt hàng|hủy giao dịch|"
+                        r"nộp|chốt|ký duyệt|ký số|phát hành|thanh toán|hoàn tiền|chi trả|giải ngân|chuyển tiền|xuất kho|nhập kho|đặt hàng|hủy giao dịch|"
                         r"approve|reject|submit|save|send|confirm|pay|refund|disburse|transfer|delete|place order|ok)\b", re.I)
 
 
@@ -260,6 +260,9 @@ async def gui(box: Container, state: State, actions=None, note: str = "", zoom=N
         for k, target in state.screen_targets.items()
     ):
         return ToolResult("Đã thấy đúng trạng thái của mã này. Không bấm lại.", False)
+    attempt = (clean(entity), label(button)) if commits and entity.strip() and button.strip() else None
+    if attempt and attempt in state.screen_attempts:
+        return ToolResult("Đã thử nút này cho mã đã chọn. Đọc lại trạng thái trước khi xử lý tiếp.", False)
     if commits and state.last_model and not state.last_model.endswith("v-pro"):
         state.decide_next = True
         return ToolResult("Chưa ghi. Cần Pro rà soát.", False)
@@ -292,6 +295,8 @@ async def gui(box: Container, state: State, actions=None, note: str = "", zoom=N
     before = state.frame
     if commits:
         state.last_commit = (before, without_capture(steps), entity, label(button))
+    if attempt:
+        state.screen_attempts.add(attempt)
     done = await box.helper("gui", {"actions": steps, "commits": commits, "zoom": zoom if zoom and len(zoom) == 4 else None, "scale": "permille"}, 150)
     frame = done.get("signature")
     if frame:
@@ -305,6 +310,8 @@ async def gui(box: Container, state: State, actions=None, note: str = "", zoom=N
             under += " Màn hình không thay đổi. Kiểm tra tiêu điểm, hộp thoại hoặc đổi vùng cuộn, không lặp lại."
     if commits and done.get("stale"):
         state.last_commit = previous_commit
+        if attempt:
+            state.screen_attempts.discard(attempt)
     elif commits:
         key = f"G{len(state.writes)+1}"
         if not before and frame:
