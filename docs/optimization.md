@@ -1,6 +1,10 @@
-# Brok Assistant 1.3.0rc2 | Engineering audit
+# Brok Assistant 1.3.0rc3 | Engineering audit
 
 **Recommendation.** Use the candidate on a separate kit workspace for the six graded examples at concurrency one. Keep the existing submitted results untouched. The highest documented official result remains 85.5 for v1.1. There is no verified basis for claiming a new rank or replacing a validated competition build yet.
+
+## RC3 workflow replay
+
+[Six original office workflows](office-six.md) exercised file conversion, HTML grouping, GUI actions and interrupted refunds using the same scripted model responses for both builds. All six plain controls passed both builds. The twelve targeted variants failed on RC2 and passed on RC3. This repeated on three sets of Windows inputs, and on GitHub Codespaces with the first set. See [per-case results](measurements/office-six.csv). The complete local RC3 suite passed 230/230. No official rewards were collected.
 
 ## RC2 verification
 

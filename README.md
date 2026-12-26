@@ -1,10 +1,10 @@
 # Brok Assistant: AI agent xử lý office tasks
 
-**Bản thử nghiệm 1.3.0rc2** · nhánh optimization/verified-execution · nền 1.2 cd23948
+**Bản thử nghiệm 1.3.0rc3** · nhánh optimization/verified-execution · nền 1.2 cd23948
 
 [Kiểm toán, cấu hình và hướng dẫn chạy lại](docs/optimization.md) · [Bản thảo báo cáo](docs/report/technical-draft.md)
 
-Đã qua 179/179 kiểm thử ngoại tuyến. Trên cùng 24 tình huống mô phỏng về GUI, web và quy tắc nghiệp vụ, RC1 đạt 9/24 và RC2 đạt 24/24 ở cả ba lượt. Mục tiêu 95+ cần kiểm chứng bằng bộ chấm chính thức. Giữ nguyên bộ kit, kết quả đã chạy và tệp đóng gói.
+RC3 đã qua 230/230 kiểm thử ngoại tuyến. Trên [sáu bài tự tạo, mỗi bài ba biến thể](docs/office-six.md) chạy trong GitHub Codespaces, RC2 đạt 6/18 và RC3 đạt 18/18. Lời gọi mô hình và kết quả nhận dạng ảnh dùng kịch bản cố định. Mục tiêu 95+ cần kiểm chứng bằng bộ chấm chính thức. Giữ nguyên bộ kit, kết quả đã chạy và tệp đóng gói.
 
 A bilingual (Vietnamese–English) AI agent that plans, executes and checks office tasks, built for VNPT AI Hackathon 2026, Track 2: The Builder.
 

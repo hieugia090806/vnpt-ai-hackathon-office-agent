@@ -490,3 +490,11 @@ Bản cũ có thể bấm vào nút từ chối khi cần duyệt. Trên web, tr
 Công cụ kiểm tra điều kiện do mô hình khai báo trước khi gửi cả lô hoặc bấm ghi. Số tiền mơ hồ, ngày không tồn tại hoặc điều kiện sai sẽ chặn thao tác. Nếu chỉ thiếu một ảnh và còn đủ thời gian thì đọc lại riêng ảnh đó. Mô hình vẫn có thể hiểu nhầm ngoại lệ hoặc bỏ sót điều kiện.
 
 Đối chứng cùng 24 ca mô phỏng trong ba lượt cho kết quả RC1 đạt 9/24, RC2 đạt 24/24 ở mỗi lượt. Bộ kiểm thử đầy đủ đạt 179/179. Cần chạy sáu bài mẫu và đo trên bộ chấm chính thức trước khi kết luận về mốc 95+. Xem docs/optimization.md để chạy lại.
+
+### 80. Lỗi ở sáu quy trình văn phòng tự tạo · RC3
+
+Trong bài kho, tên kho gộp dòng làm mất hàng trả. Excel không giữ số 0 hiển thị đầu mã. Dữ liệu cũ có ngày dùng dấu chấm hoặc gạch ngang bị đưa nhầm vào danh sách lỗi. Word nối hạn mức bị xóa với số mới. Trên giao diện, thao tác điều hướng có thể bấm trúng nút thanh toán. Sau khi mất phản hồi, gửi lại cùng form dưới kiểu dữ liệu khác có thể hoàn tiền hai lần.
+
+RC3 giữ vị trí cột khi ô gộp, hiển thị mã số theo mặt nạ toàn số 0, kiểm tra thứ tự ngày, đánh dấu chữ bị xóa hoặc chuyển đi, chặn thêm nhóm nút ghi và so giá trị form theo cách truyền HTTP. Bộ kiểm tra ưu tiên yêu cầu rõ về một sheet duy nhất nếu tệp đầu ra trùng tên nguồn.
+
+Cả hai bản qua 6/6 bài cơ bản. RC2 trượt 12/12 biến thể nhắm vào lỗi, RC3 qua 12/12. Đã kiểm tra trên Windows và Codespaces. Kết quả mô phỏng và giới hạn ở docs/office-six.md. Cần xác minh tiếp bằng mô hình VNPT và bộ kit chính thức.
