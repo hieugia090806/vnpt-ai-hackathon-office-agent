@@ -53,7 +53,8 @@ AIM = ("Mỗi ảnh là một mảnh màn hình phần mềm; điểm sắp bấ
        "Chỉ trả JSON: {\"anh\": [{\"chu\": \"nguyên văn nhãn, giữ dấu\", \"disabled\": false, \"loai\": \"nut|menu|o_nhap|hop_chon|dong|lien_ket|trong\"}, ...]}, đúng thứ tự ảnh. "
        "disabled=true nếu nút bị vô hiệu hoặc không đọc chắc. menu là mục điều hướng ở cột bên hoặc hàng đầu trang (thường là tên một trang, như 'Duyệt công nợ').")
 COMMITTING = re.compile(r"^\W*(?:không\s+|đồng ý\s+)?(duyệt|phê duyệt|chấp thuận|từ chối|bác|trả lại|trả về|gửi|lưu|ghi(?!\s*chú)|xác nhận|đồng ý|hoàn tất|đóng yêu cầu|cập nhật|xóa|hủy đơn|hủy phiếu|"
-                        r"approve|reject|submit|save|send|confirm|ok)\b", re.I)
+                        r"thanh toán|hoàn tiền|chi trả|giải ngân|chuyển tiền|xuất kho|nhập kho|đặt hàng|hủy giao dịch|"
+                        r"approve|reject|submit|save|send|confirm|pay|refund|disburse|transfer|delete|place order|ok)\b", re.I)
 
 
 MISSED = ("CHƯA CHẠY thao tác nào. Điểm {point} không nằm trên nút nào mà ở {what}. Trang có thể đã dài ra hoặc cuộn đi sau lần ghi trước, nên nút đã đổi chỗ. "
@@ -102,9 +103,9 @@ async def under_the_points(box: Container, state: State, llm: LLM, on_reply, act
     for i, what in zip(new, found):
         if not isinstance(what, dict) or not what.get("loai"):
             return True, "Chưa chạy. Không nhận diện được phần tử."
-        if isinstance(what, dict) and not state.gate_shown and what.get("loai") in ("nut", "lien_ket") and COMMITTING.search(str(what.get("chu"))):
-            return True, GATED      # a decision, whatever the call says: it waits for the review like any other first write
-        if isinstance(what, dict) and what.get("loai") in ("nut", "lien_ket") and COMMITTING.search(str(what.get("chu"))):
+        if what.get("loai") in ("nut", "lien_ket") and COMMITTING.search(clean(what.get("chu"))):
+            if not state.gate_shown:
+                return True, GATED
             return True, (f"CHƯA CHẠY thao tác nào. Điểm {[round(v) for v in points[i]]} đang nằm trên nút '{what['chu']}', bấm vào là ghi nhận ngay và thường không sửa được, "
                     "mà lần gọi này không đặt commits. Nếu định bấm ô hoặc hộp chọn khác thì xem lại ảnh dưới đây và nhắm lại; "
                     "nếu đúng là muốn bấm nút này thì gọi lại với commits: true; nếu là menu hãy dùng điều hướng khác.")

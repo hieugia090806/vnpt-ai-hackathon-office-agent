@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from urllib.parse import parse_qsl, unquote, urldefrag, urljoin, urlsplit
+from urllib.parse import parse_qsl, unquote, urldefrag, urlencode, urljoin, urlsplit
 
 from ..prompts import load
 from .base import Container, State, ToolResult
@@ -63,7 +63,15 @@ MOST, MOST_FROM_FILE = 15, 60
 
 
 def signature(request: dict) -> str:
-    body = request.get("json") if request.get("json") is not None else request.get("data") or {}
+    """Compare form values as transmitted, retaining repeat order and JSON types."""
+    if request.get("json") is not None:
+        body = {"json": request["json"]}
+    else:
+        # Mirror fetch(..., data=...) including doseq, empty values and numeric coercion.
+        fields = {}
+        for name, value in parse_qsl(urlencode(request.get("data") or {}, doseq=True), keep_blank_values=True):
+            fields.setdefault(name, []).append(value)
+        body = {"form": fields}
     return f"{urldefrag(request['url'])[0]} {json.dumps(body, ensure_ascii=False, sort_keys=True)}"
 
 

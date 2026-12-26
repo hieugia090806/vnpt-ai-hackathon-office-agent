@@ -117,10 +117,18 @@ def office_date(value, order=None):
         return value.date()
     if isinstance(value, date):
         return value
+    if not isinstance(value, str) or order not in (None, "dmy", "mdy"):
+        raise ValueError("Expected a date and an optional dmy or mdy order")
+    value = value.strip()
     try:
         return date.fromisoformat(value)
     except ValueError:
         pass
+    # A local date has one separator throughout. Preserve day/month ambiguity.
+    local = re.fullmatch(r"(\d{1,2})([./-])(\d{1,2})\2(\d{4})", value)
+    if not local:
+        raise ValueError("Expected ISO or a local date with a four-digit year")
+    value = "/".join(local.group(1, 3, 4))
     choices = set()
     for style, fmt in (("dmy", "%d/%m/%Y"), ("mdy", "%m/%d/%Y")):
         if not order or order == style:
@@ -227,6 +235,12 @@ def cell_text(cell):
         text = repr(value) if isinstance(value, str) and (value != value.strip() or "\n" in value) else str(value)
         if isinstance(value, str) and re.fullmatch(r"[\d.,\s/-]+", value):
             text = f'"{value}"'
+    # Pure zero masks are common for stock and employee IDs. Never guess from a
+    # decimal, conditional, percentage, date or multi-section Excel format.
+    mask = getattr(cell, "number_format", "") or ""
+    if (type(value) in (int, float) and 0 <= value < 10**15 and int(value) == value
+            and re.fullmatch(r"0{2,64}", mask) and len(str(int(value))) < len(mask)):
+        text = f"{int(value):0{len(mask)}d} [số gốc: {value}]"
     if cell.font is not None and cell.font.strike:
         text = f"~~{text}~~"
     if cell.comment:
@@ -286,13 +300,16 @@ W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
 def docx_paragraph(node):
     parts = []
+    removed = {run for change in node.iter() if change.tag in (f"{W}del", f"{W}moveFrom")
+               for run in change.iter(f"{W}r")}
     for run in node.iter(f"{W}r"):
         text = "".join(t.text or ("\t" if t.tag == f"{W}tab" else "") for t in run if t.tag in (f"{W}t", f"{W}tab", f"{W}delText"))
         style = run.find(f"{W}rPr")
         strike = style is not None and any(
             style.find(f"{W}{n}") is not None and style.find(f"{W}{n}").get(f"{W}val", "1") not in ("0", "false") for n in ("strike", "dstrike"))
         if text:
-            parts.append(f"~~{text}~~" if strike else text)
+            inactive = strike or run in removed or run.find(f"{W}delText") is not None
+            parts.append(f"~~{text}~~" if inactive else text)
     return "".join(parts)
 
 
@@ -427,6 +444,34 @@ class Compact(html.parser.HTMLParser):
         self.out, self.skip, self.forms = [], 0, []
         self.form = self.select = self.cell_open = self.href = None
         self.tables, self.table, self.row = [], None, None
+        self.spans = {}
+        self.height = self.width = 1
+        self.expanded = 0
+
+    @staticmethod
+    def span(value, limit):
+        raw = value.strip()
+        if not raw.isascii() or not raw.isdecimal():
+            return 1
+        if len(raw) > 6 or int(raw) > limit:
+            raise ValueError("HTML table span is too large")
+        return int(raw)
+
+    def carry(self):
+        """Fill occupied columns before placing the next HTML cell."""
+        while len(self.row) in self.spans:
+            col = len(self.row)
+            left, text = self.spans[col]
+            self.expanded += len(text) + 1
+            if self.expanded > 2_000_000:
+                raise ValueError("Expanded HTML table is too large")
+            self.row.append(text)
+            self.out.append(text + " | ")
+            if left == 1:
+                del self.spans[col]
+            elif left > 1:
+                self.spans[col] = left - 1, text
+            # rowspan=0 extends through the current row group.
 
     def put(self, text):
         self.out.append(text)
@@ -448,12 +493,17 @@ class Compact(html.parser.HTMLParser):
         elif tag == "dd":
             self.put(": ")
         elif tag == "table":
+            self.spans.clear()
             self.table = []
             self.put("\n")
         elif tag == "tr":
             self.row = []
             self.put("\n")
         elif tag in ("td", "th"):
+            if self.row is not None:
+                self.carry()
+            self.height = self.span(a.get("rowspan", "1"), 65534)
+            self.width = max(1, self.span(a.get("colspan", "1"), 1000))
             self.cell_open = []
         elif tag == "a":
             self.href = a.get("href")
@@ -498,10 +548,24 @@ class Compact(html.parser.HTMLParser):
         if tag in ("style", "script"):
             self.skip = max(0, self.skip - 1)
         elif tag in ("td", "th") and self.row is not None and self.cell_open is not None:
-            self.row.append(" ".join("".join(self.cell_open).split()))
+            text = " ".join("".join(self.cell_open).split())
             self.cell_open = None
-            self.out.append(" | ")
+            if len(self.row) + self.width > 4096:
+                raise ValueError("HTML table is too wide")
+            for offset in range(self.width):
+                col = len(self.row)
+                if col in self.spans:
+                    raise ValueError("Overlapping HTML cells")
+                # Keep alignment without repeating an amount across numeric columns.
+                value = "" if offset else text
+                if self.height != 1:
+                    self.spans[col] = max(0, self.height - 1), value
+                self.row.append(value)
+            self.out.append(" | " * self.width)
+        elif tag in ("thead", "tbody", "tfoot"):
+            self.spans.clear()
         elif tag == "tr" and self.row is not None:
+            self.carry()
             if self.table is not None:
                 self.table.append(self.row)
             self.row = None
@@ -1540,9 +1604,13 @@ def cmd_check(a):
                 book = openpyxl.load_workbook(path, read_only=True)
                 for ws in book:
                     notes.append(f"{ws.title}: {ws.max_row} dòng, {ws.max_column} cột")
+                titles = book.sheetnames
                 book.close()
+                required = a.get("single_sheets", {}).get(name)
+                if required and titles != [required]:
+                    problems.append(f"{name} cần đúng một sheet {required!r}, đang có {titles!r}.")
                 origin = next((p for p in before if Path(p).name == path.name), None)
-                if origin and Path(origin).exists():
+                if not required and origin and Path(origin).exists():
                     found = diff_xlsx(path, origin)
                     notes += [f"{name}: {n}" for n in found]
                     problems += [f"{name}: {n}. Nếu đề không yêu cầu đổi sheet thì mở bản gốc bằng openpyxl, sửa đúng ô rồi lưu lại."

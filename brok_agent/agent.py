@@ -138,7 +138,7 @@ class Run:
             if self.clock.elapsed < self.config.soft_deadline or not self.outputs or not acted:
                 raise
             try:
-                found = await checker.check_files(self.box, self.outputs)
+                found = await checker.check_files(self.box, self.outputs, self.instruction)
             except OutOfTime:
                 raise e
             if found.problems or not found.available or found.unchecked:

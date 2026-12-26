@@ -30,8 +30,27 @@ def sample_codes(instruction: str) -> dict[str, str]:
     return {key: prefixes.pop() for key, prefixes in found.items() if len(prefixes) == 1}
 
 
+def single_sheets(instruction: str, outputs: list[str]) -> dict[str, str]:
+    """Only an explicit single-sheet output contract can replace the default layout check."""
+    required = {}
+    for path in outputs:
+        if not path.lower().endswith((".xlsx", ".xlsm")):
+            continue
+        pattern = (
+            re.escape(path) + r"""[\x60"”']?\s*,?\s*"""
+            r"(?:chỉ\s+(?:gồm|có|chứa)(?:\s+(?:một|1))?\s+(?:sheet|trang tính)"
+            r"|with\s+(?:only\s+(?:the\s+)?|a\s+single\s+)sheet(?:\s+named)?)"
+            r"""\s*["“'\x60]([^"”'\x60\n]{1,31})["”'\x60]"""
+        )
+        names = set(re.findall(pattern, instruction, re.I))
+        if len(names) == 1:
+            required[path] = names.pop()
+    return required
+
+
 async def check_files(box: Container, outputs: list[str], instruction: str = "") -> CheckResult:
-    done = await box.helper("check", {"outputs": outputs, "samples": sample_codes(instruction)}, 100)
+    done = await box.helper("check", {"outputs": outputs, "samples": sample_codes(instruction),
+                                      "single_sheets": single_sheets(instruction, outputs)}, 100)
     if "problems" not in done:      # the check itself failed: unknown is not the same as wrong
         return CheckResult([], f"(không kiểm được bằng mã: {done['text'][:300]})", available=False)
     return CheckResult(done["problems"], done["text"], done.get("odd") or [], unchecked=done.get("unchecked", []))
