@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import json
 import re
-from urllib.parse import urldefrag, urljoin
+from urllib.parse import parse_qsl, unquote, urldefrag, urljoin, urlsplit
 
 from ..prompts import load
 from .base import Container, State, ToolResult
+from .decisions import CHECKS, evidence, guard
 
 HTTP_REQUEST = {
     "name": "http_request",
@@ -31,6 +32,7 @@ HTTP_REQUEST = {
                     "type": "object",
                     "required": ["url"],
                     "properties": {
+                        "checks": CHECKS,
                         "method": {"type": "string", "enum": ["GET", "POST"]},
                         "url": {"type": "string"},
                         "data": {"type": "object", "description": "các trường của form"},
@@ -44,7 +46,7 @@ HTTP_REQUEST = {
                 "items": {
                     "type": "object",
                     "required": ["write", "url", "entity", "expected"],
-                    "properties": {k: {"type": "string"} for k in ("write", "url", "entity", "expected")},
+                    "properties": {k: {"type": "string"} for k in ("write", "url", "entity", "expected", "field", "id_field")},
                 },
             },
             "grep": {"type": "string", "description": "biểu thức chính quy; chỉ trả về các dòng khớp"},
@@ -99,7 +101,7 @@ async def http_request(
             ok=False,
         )
     requests = [{"url": r} if isinstance(r, str) else dict(r) for r in requests]
-    for r in requests:
+    for n, r in enumerate(requests, 1):
         r["method"] = str(r.get("method") or ("POST" if "data" in r or "json" in r else "GET")).upper()
         if r["method"] not in ("GET", "POST") or not isinstance(r.get("url"), str) or not r["url"].strip():
             return ToolResult("Cần GET hoặc POST và url.", False)
@@ -107,6 +109,8 @@ async def http_request(
             return ToolResult("Thân JSON cần POST và không kèm data.", False)
         if any(not isinstance(r[k], dict) for k in ("json", "data") if k in r):
             return ToolResult("data phải là object {trường: giá trị}.", ok=False)
+        if "checks" in r and (problem := guard(r["checks"])):
+            return ToolResult(f"Chưa gửi cả lô. Yêu cầu {n}. {problem}", False)
         if state.origin:
             r["url"] = urljoin(state.origin, r["url"])
         reason = reason or r.get("reason")  # models often put it inside the request
@@ -147,7 +151,7 @@ async def http_request(
     done = await box.helper(
         "http",
         {
-            "requests": requests,
+            "requests": [{k: v for k, v in r.items() if k != "checks"} for r in requests],
             "grep": grep,
             "brief_writes": len(writes) > 8,
             "max_chars": int(state.config.tool_output_chars * (1.6 if len(requests) > 2 else 1)),
@@ -208,19 +212,21 @@ async def http_request(
 async def read_back(box, state, checks):
     """Evidence must be from a subsequent, fresh GET, scoped to one record."""
     keys = list(state.writes)
-    if not isinstance(checks, list) or len(checks) > 60:
+    if not isinstance(checks, list) or not checks or len(checks) > 60:
         return ToolResult("verify cần danh sách tối đa 60 mục.", False)
     targets = []
     for c in checks:
+        if not isinstance(c, dict) or not all(isinstance(c.get(k, ""), str) for k in ("field", "id_field")):
+            return ToolResult("Cần tên cột hợp lệ.", False)
         if not all(isinstance(c.get(k), str) and c[k].strip() for k in ("write", "url", "entity", "expected")):
             return ToolResult("Thiếu write, url, entity hoặc expected.", False)
         if not re.fullmatch(r"W[1-9]\d*", c["write"]) or int(c["write"][1:]) > len(keys):
             return ToolResult("Không có mã thao tác đó.", False)
         key = keys[int(c["write"][1:]) - 1]
-        if not contains(key, c["entity"]) or c["entity"] == c["expected"]:
+        if key in targets or not contains(key, c["entity"]) or c["entity"] == c["expected"]:
             return ToolResult("Mã đối tượng phải có trong yêu cầu ghi, khác trạng thái.", False)
         targets.append(key)
-    urls = list(dict.fromkeys(c["url"] for c in checks))
+    urls = list(dict.fromkeys(urljoin(state.origin, c["url"]) for c in checks))
     done = await box.helper(
         "http",
         {"requests": [{"method": "GET", "url": url} for url in urls], "read_back": True, "max_chars": 5000},
@@ -229,23 +235,37 @@ async def read_back(box, state, checks):
     pages = dict(zip(urls, done.get("results", [])))
     notes, ok = [], True
     for key, c in zip(targets, checks):
-        result = pages.get(c["url"], {})
-        matches = [row for row in result.get("rows", []) if contains(row, c["entity"])]
-        if (
-            result.get("status") == 200
-            and len(matches) == 1
-            and not result.get("truncated")
-            and any(v.strip() == c["entity"] for v in matches[0].split("|"))
-            and any(v.strip() == c["expected"] for v in matches[0].split("|"))
-        ):
+        result = pages.get(urljoin(state.origin, c["url"]), {})
+        proof = evidence(
+            result.get("records", []), c["entity"], c["expected"], c.get("field"), c.get("id_field")
+        )
+        if result.get("status") == 200 and proof and not result.get("truncated"):
             state.writes[key] = "verified"
-            state.ledger.append(f"{c['write']} GET {c['url']} -> {matches[0]}")
-            notes.append(f"{c['write']} khớp: {matches[0][:350]}")
+            state.ledger.append(f"{c['write']} GET {c['url']} -> {proof}")
+            notes.append(f"{c['write']} khớp: {proof[:350]}")
         else:
+            if state.writes[key] == "verified":
+                state.writes[key] = "unknown"
+                state.ledger.append(f"{c['write']} GET {c['url']} -> chưa xác minh lại được.")
             ok = False
             notes.append(f"{c['write']} chưa xác minh được, xem chi tiết.")
     return ToolResult("\n".join(notes) + "\n" + done.get("text", ""), ok)
 
 
-def contains(text, entity):
-    return bool(re.search(r"(?<![\w-])" + re.escape(entity) + r"(?![\w-])", text))
+def contains(key, entity):
+    """A complete value in the form, URL path or query, never part of free text."""
+    url, _, body = key.partition(" ")
+    parts = urlsplit(url)
+    if entity in [unquote(segment) for segment in parts.path.split("/")]:
+        return True
+    if any(v == entity for _, v in parse_qsl(parts.query)):
+        return True
+
+    def member(value):
+        if isinstance(value, dict):
+            return any(member(v) for v in value.values())
+        if isinstance(value, list):
+            return any(member(v) for v in value)
+        return value is not None and str(value) == entity
+
+    return member(json.loads(body))

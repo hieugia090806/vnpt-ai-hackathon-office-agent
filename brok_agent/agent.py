@@ -161,6 +161,7 @@ class Run:
         self.seen = await planner.look(self.box, self.instruction, self.llm, self.recorder("transcribe"))
         self.state.kind = kind = self.seen.kind
         self.state.origin = self.seen.origin
+        self.state.frame = self.seen.signature
         self.last_images = self.seen.images
         self.plan = await planner.make_plan(self.llm, self.instruction, self.seen, self.recorder("plan"))
         self.outputs = planner.expected_outputs(self.instruction)
@@ -370,7 +371,7 @@ class Run:
         unresolved = [s for s in self.state.writes.values() if s != "verified"]
         if unresolved and self.state.kind == "screen" and not self.asked_to_act and self.clock.left() > 35:
             self.asked_to_act = True
-            self.talk.add({"role":"user","content":"Kiểm tra trạng thái từng mã trên ảnh hoặc danh sách sau ghi. Không bấm lại. Gọi finish kèm bằng chứng, ghi rõ mã chưa chắc."})
+            self.talk.add({"role":"user","content":"Dùng read_page trên bảng sau ghi để kiểm tra từng mã, hoặc xem ảnh chi tiết nếu không có bảng. Không bấm lại. Gọi finish kèm bằng chứng, ghi rõ mã chưa chắc."})
             return False
         if (unresolved and self.state.kind == "web") or self.state.held:
             issues.append(f"Còn {len(unresolved)} thao tác chưa xác minh và {len(self.state.held)} đang giữ. "

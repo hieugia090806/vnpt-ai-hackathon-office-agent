@@ -19,6 +19,7 @@ class Look:
     kind: str = "files"
     images: list[bytes] = field(default_factory=list)
     origin: str = ""
+    signature: str = ""
 
 
 @dataclass
@@ -66,7 +67,7 @@ async def look(box: Container, instruction: str, llm: LLM | None = None, on_repl
     done = await box.helper("look", {"instruction": instruction}, 120)
     if llm and done.get("scans"):
         done["text"] += "\n\n" + await transcribe(box, llm, on_reply, done["scans"], 36_000, instruction)
-    return Look(done["text"], done.get("kind", "files"), await box.images(done.get("images", [])), done.get("origin",""))
+    return Look(done["text"], done.get("kind", "files"), await box.images(done.get("images", [])), done.get("origin",""), done.get("signature", ""))
 
 
 def strings(value) -> list[str]:

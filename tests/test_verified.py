@@ -105,8 +105,8 @@ async def test_read_after_write(result):
     site = Site(
         [
             result,
-            [{"status": 200, "rows": ["A-123 | Paid", "A-12 | Unpaid"]}],
-            [{"status": 200, "rows": ["A-12 | Paid"]}],
+            [{"status": 200, "records": [{"id":"A-123","status":"Paid"}, {"id":"A-12","status":"Unpaid"}]}],
+            [{"status": 200, "records": [{"id":"A-12","status":"Paid"}]}],
         ]
     )
     assert not (await web.http_request(site, state, [row, row], reason="A-12 invoice")).ok
@@ -265,8 +265,8 @@ async def test_incomplete_ocr(make_llm):
     async def pictures(paths):
         return [b"a"] * len(paths)
 
-    text = await screen.written_out(SimpleNamespace(images=pictures), llm, None, ["a", "b"])
-    assert "CHƯA" in text and "TRỌN" not in text
+    text, complete = await screen.written_out(SimpleNamespace(images=pictures), llm, None, ["a", "b"])
+    assert not complete and "CHƯA" in text and "TRỌN" not in text
 
 
 def test_stale_frame(monkeypatch, tmp_path):
@@ -355,7 +355,7 @@ async def test_mock_web_run(make_run, entity, decision):
             return {"text": "", "problems": []}
         assert name == "http"
         sent.extend(args["requests"])
-        return {"ok": True, "text": "page", "results": [{"status": 200, "rows": [f"{entity} | {decision}"]}]}
+        return {"ok": True, "text": "page", "results": [{"status": 200, "records": [{"id":entity,"status":decision}]}]}
 
     run.box.helper = helper
     await run.go()
@@ -368,14 +368,14 @@ async def test_mock_web_run(make_run, entity, decision):
 async def test_unconfirmed_click_does_not_count_as_success(make_run):
     click = (
         "gui",
-        {"commits": True, "note": "AB-21 eligible, rule 2", "actions": [{"type": "click", "point": [100, 200]}]},
+        {"commits": True, "button": "Approve", "note": "AB-21 eligible, rule 2", "actions": [{"type": "click", "point": [100, 200]}]},
     )
     finish = ("finish", {"summary": "viewed"})
     run, _ = await make_run(
         PLAN,
         answer("", click),
         answer("", click),
-        answer('{"anh":[{"chu":"Approve","loai":"nut"}]}'),
+        answer('{"anh":[{"chu":"Approve","loai":"nut","disabled":false}]}'),
         answer("", finish),
         answer("", finish),
         answer('{"pass":true,"issues":[]}'),

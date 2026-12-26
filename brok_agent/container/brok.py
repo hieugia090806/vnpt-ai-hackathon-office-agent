@@ -885,6 +885,36 @@ def confirmation(parsed, request, final):
     return None
 
 
+def read_records(parsed, kind, raw):
+    """Keep column boundaries intact, including literal pipes inside notes."""
+    records = []
+    if parsed:
+        for table in parsed.tables:
+            if len(table) < 2:
+                continue
+            headers = [cell.strip() for cell in table[0]]
+            if len(set(h.casefold() for h in headers)) != len(headers):
+                return {"truncated": True}
+            for cells in table[1:]:
+                if len(records) >= 3000 or len(cells) != len(headers):
+                    return {"truncated": True}
+                records.append({h: re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", cell)
+                                for h, cell in zip(headers, cells)})
+    elif "json" in kind:
+        try:
+            rows = json.loads(raw)
+        except ValueError:
+            return {"truncated": True}
+        if isinstance(rows, dict):
+            if any(rows.get(k) for k in ("next", "nextOffset", "hasMore", "has_more", "next_cursor")):
+                return {"truncated": True}
+            rows = rows.get("items", [rows])
+        if not isinstance(rows, list) or len(rows) > 3000 or not all(isinstance(row, dict) for row in rows):
+            return {"truncated": True}
+        records = [{k: str(v) for k, v in row.items() if isinstance(v, (str, int, float))} for row in rows]
+    return {"records": records}
+
+
 def cmd_http(a):
     limit = int(a.get("max_chars") or 7000)
     requests = a["requests"]
@@ -909,17 +939,7 @@ def cmd_http(a):
             if parsed and method != "GET" and status < 400 and (again := confirmation(parsed, r, final)):
                 results[-1]["confirm"] = again
             if method == "GET" and a.get("read_back"):
-                if parsed:
-                    results[-1]["rows"] = [" | ".join(re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", cell)
-                                                     for cell in row) for t in parsed.tables for row in t][:3000]
-                elif "json" in kind:
-                    records = json.loads(raw)
-                    if isinstance(records, dict):
-                        records = records.get("items", [records])
-                    results[-1]["rows"] = [" | ".join(str(v) for v in record.values() if isinstance(v, (str,int,float)))
-                                           for record in records[:3000] if isinstance(record, dict)]
-            if len(results[-1].get("rows", [])) >= 3000:
-                results[-1]["truncated"] = True
+                results[-1].update(read_records(parsed, kind, raw))
             if method == "POST" and not results[-1].get("confirm"):
                 if "json" in kind:
                     try:
@@ -1230,11 +1250,12 @@ def cmd_aim(a):
     for x, y in a["points"][:6]:
         px, py = round(x / 1000 * screen.size[0]), round(y / 1000 * screen.size[1])
         cut = unique("img", "ngam_nho.png")
-        left, top = max(0, px - 130), max(0, py - 45)
-        sh(["convert", str(full), "-crop", f"260x90+{left}+{top}", "+repage", str(cut)])
+        width = screen.size[0] if a.get("row") else 260
+        left, top = (0 if a.get("row") else max(0, px - 130)), max(0, py - 45)
+        sh(["convert", str(full), "-crop", f"{width}x90+{left}+{top}", "+repage", str(cut)])
         digests.append(hashlib.sha256(sh(["convert", str(cut), "rgb:-"]).stdout + f"{px - left},{py - top}".encode()).hexdigest())
         mark(cut, [(px - left, py - top)])
-        sh(["convert", str(cut), "-resize", "300%", str(cut)])
+        sh(["convert", str(cut), "-resize", "1600x" if a.get("row") else "300%", str(cut)])
         images.append(str(cut))
     return {"ok": True, "text": "", "images": images, "digests": digests}
 
@@ -1431,7 +1452,9 @@ def cmd_look(a):
     if screen:
         result["size"] = list((HttpScreen if screen == "http" else LocalScreen).size)
         try:
-            result["images"] = cmd_gui({})["images"]
+            initial = cmd_gui({})
+            result["images"] = initial["images"]
+            result["signature"] = initial.get("signature", "")
         except Exception as e:
             result["text"] += f"\n[chưa chụp được màn hình: {e}]"
     return result
