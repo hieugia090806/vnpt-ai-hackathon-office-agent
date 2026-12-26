@@ -459,3 +459,24 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 
 - **Chuyện gì:** `read_page` đã chép đủ quy chế, V Pro nhìn ảnh nhỏ lại tưởng còn thiếu nên phóng to, cuộn lại, và đọc nhầm một con số.
 - **Đã sửa:** kết quả ghi rõ là đã đọc trọn trang và bản chép đáng tin hơn ảnh nhỏ.
+
+### 75. Sát giờ có thể bỏ qua rà soát và gửi lặp · Đã kiểm thử ngoại tuyến
+
+- **Chuyện gì:** cảnh báo muộn bật luôn cờ đã rà soát. Lô POST trùng hoặc không nhận được phản hồi có thể bị gửi lại.
+- **Nguyên nhân:** dùng chung cờ đã nhắc và đã duyệt, ghi nhớ sau khi nhận HTTP thành công.
+- **Đã sửa:** giữ chốt đến lượt suy luận Pro tiếp theo, nhớ yêu cầu trước khi gửi, đối chiếu bằng GET riêng.
+- **Lần sau:** thử mất phản hồi giữa lô và xác nhận nhiều bước trên ứng dụng thật.
+
+### 76. Báo đã kiểm dù thiếu bằng chứng · Đã kiểm thử ngoại tuyến
+
+- **Chuyện gì:** nhận xét chỉ có chuỗi hoặc đảo dấu so sánh vẫn được chấp nhận. Đường dẫn cấm hoặc có điều kiện bị tính là bắt buộc.
+- **Nguyên nhân:** phép so trích dẫn bỏ dấu toán học, bộ dò tệp lấy mọi đường dẫn.
+- **Đã sửa:** yêu cầu nguồn, quan sát, mã yêu cầu, cách kiểm và cách sửa. Lọc điều kiện trước khi kiểm tệp.
+- **Lần sau:** đo lại bằng bài mẫu và đối chiếu kết quả trước, sau khi sửa.
+
+### 77. Ảnh cũ và lượt gọi dự phòng · Đang theo dõi
+
+- **Chuyện gì:** hai ảnh cũ cùng tồn tại ở đầu phiên. Cuộn tại chỗ không bị coi là lặp. Gửi dự phòng có thể tăng chi phí.
+- **Nguyên nhân:** ảnh đầu được xử lý riêng, ngoại lệ cuộn không xét thay đổi màn hình, yêu cầu lớn chưa có chặn theo ngân sách.
+- **Đã sửa:** giữ ảnh mới nhất, kiểm tra ảnh trước bấm, đánh dấu cuộn không tiến triển, giới hạn lượt dự phòng theo token và thời gian.
+- **Lần sau:** đo chi phí trên tác vụ thật. Xem docs/optimization.md để phân biệt số đo mô phỏng với điểm của đội.

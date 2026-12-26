@@ -2,7 +2,7 @@
 
 [Về mục lục tài liệu](../README.md)
 
-Chưa viết. Đặt bản nháp và bản PDF cuối cùng vào thư mục này.
+[Bản thảo tiếng Việt](technical-draft.md) cho nhánh tối ưu. Cần đối chiếu mẫu trên cổng thi và bổ sung kết quả thực chạy trước khi nộp.
 
 - Tối đa **5 trang**.
 - Vòng 1 hết hạn ngày **30/12/2026**. Thiếu tài liệu bắt buộc trong 24 giờ sau khi vòng kết thúc thì đội bị loại.

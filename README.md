@@ -1,11 +1,15 @@
 # Brok Assistant: AI agent xử lý office tasks
 
-**Official Agent version 1.0 (v1.0)** · bản cập nhật 1.2 (26/12/2026)
+**Bản thử nghiệm 1.3.0rc1** · nhánh optimization/verified-execution · nền 1.2 cd23948
+
+[Kiểm toán, cấu hình và hướng dẫn chạy lại](docs/optimization.md) · [Bản thảo báo cáo](docs/report/technical-draft.md)
+
+Đã chạy 123 kiểm thử ngoại tuyến. Chưa có điểm chính thức cho nhánh này. Giữ nguyên bộ kit, kết quả đã chạy và tệp đóng gói.
 
 A bilingual (Vietnamese–English) AI agent that plans, executes and checks office tasks, built for VNPT AI Hackathon 2026, Track 2: The Builder.
 
 > [!NOTE]
-> Đây là bản chính thức đầu tiên. Kết quả đã đo và phần chưa thử nằm ở mục [Đã thử đến đâu](#đã-thử-đến-đâu).
+> Bảng dưới đây ghi số liệu lịch sử của đội. Chi tiết tại mục [Đã thử đến đâu](#đã-thử-đến-đâu).
 
 ![Toàn cảnh agent: máy của đội, gateway VNPT và container của từng bài](docs/images/tong-quan.png)
 
@@ -24,16 +28,16 @@ track2 run -p tasks/examples/<tên bài> --agent-import-path brok_agent.agent:Br
 python <thư mục repo>/scripts/summary.py jobs/thu1
 ```
 
-Chạy cả 100 bài rồi đóng gói để nộp:
+Sau khi xác minh CLI của bộ kit và thử đủ bài mẫu, dùng mã mới chưa từng chạy trong biến BATCH.
 
 ```bash
-track2 batch run --batch-id b0003 --agent-import-path brok_agent.agent:BrokAgent -n 1
-track2 submit pack b0003
+track2 batch run --batch-id "$BATCH" --agent-import-path brok_agent.agent:BrokAgent -n 1
+track2 submit pack "$BATCH"
 ```
 
 - Mỗi `batch-id` chỉ dùng một lần. Không mở ra sửa file ZIP, sửa là 0 điểm.
-- **Nên chạy `-n 1`.** Một khóa được 20 lượt gọi và khoảng 200 nghìn token mỗi phút, 150 triệu token mỗi ngày, chung cho cả ba mô hình. Token của V Pro bị tính nặng hơn khoảng 1,6 lần (đo ngày 26/12/2026). Chạy `-n 2` thì hai bài phải chờ nhau, bài dài dễ hết 10 phút.
-- Batch dừng giữa chừng thì chạy tiếp bằng `track2 batch resume b0003`.
+- **Nên chạy `-n 1`.** Đội từng quan sát khoảng 20 lượt gọi và 200 nghìn token mỗi phút chung cho ba mô hình. Xác nhận lại hạn mức và chu kỳ cấp mới với BTC. Token của V Pro bị tính nặng hơn khoảng 1,6 lần (đo ngày 26/12/2026). Chạy `-n 2` thì hai bài phải chờ nhau, bài dài dễ hết 10 phút.
+- Batch dừng giữa chừng thì chạy tiếp bằng `track2 batch resume "$BATCH"`.
 - Đổi cấu hình khi thử: thêm `--ak tên=giá_trị`, ví dụ `--ak model_files=pro`. Danh sách nằm trong `brok_agent/config.py`.
 
 Kiểm thử không cần Docker và không gọi mô hình:
@@ -143,7 +147,7 @@ vnpt-ai-hackathon-office-agent/
 │   ├── prompts/           lời hướng dẫn cho mô hình
 │   ├── container/brok.py  chương trình phụ chép vào container của bài
 │   ├── container/libs/    openpyxl mang sẵn, cài được khi container không có mạng
-│   └── tools/             9 công cụ của agent
+│   └── tools/             công cụ của agent và recall tra lại bằng chứng
 │       ├── shell.py       run_command, run_python
 │       ├── documents.py   read_document, write_output
 │       ├── images.py      view_image, read_images
@@ -158,7 +162,7 @@ vnpt-ai-hackathon-office-agent/
 └── README.md
 ```
 
-Công cụ thứ 9 là `finish`: nó báo đã làm xong, rồi `agent.py` cho kiểm tra lại.
+Công cụ kết thúc là `finish`: nó báo đã làm xong, rồi `agent.py` cho kiểm tra lại.
 
 ## Mỗi phần nối với nhau thế nào
 

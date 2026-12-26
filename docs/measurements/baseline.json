@@ -1,0 +1,22 @@
+{
+  "passed": 0,
+  "total": 15,
+  "cases": {
+    "path_0": false,
+    "path_1": false,
+    "path_2": false,
+    "path_3": false,
+    "path_4": false,
+    "path_5": false,
+    "review_text": false,
+    "review_operator": false,
+    "late_gate": false,
+    "send_once_0": false,
+    "send_once_200": false,
+    "send_once_503": false,
+    "stop_before_navigation": false,
+    "static_scroll": false,
+    "one_screen": false
+  },
+  "context_estimate": 3035
+}
