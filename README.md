@@ -1,8 +1,10 @@
 # Brok Assistant: AI agent xử lý office tasks
 
-**Bản thử nghiệm 1.3.0rc3** · nhánh optimization/verified-execution · nền 1.2 cd23948
+**Bản thử nghiệm 1.3.0rc4** · nhánh optimization/verified-execution · nền 1.2 cd23948
 
 [Kiểm toán, cấu hình và hướng dẫn chạy lại](docs/optimization.md) · [Bản thảo báo cáo](docs/report/technical-draft.md)
+
+RC4 đã qua 255/255 kiểm thử ngoại tuyến. Trong [100 bài tự tạo trên GitHub Codespaces](benchmarks/office100/README.md), RC3 đạt 37/100 và RC4 đạt 100/100, gồm 20/20 biến thể dự phòng. [Kết quả từng bài](docs/measurements/office-100.csv) đo khả năng thực thi với lệnh, mã giải và nhận dạng theo kịch bản. Chưa có điểm thi VNPT cho RC4.
 
 RC3 đã qua 230/230 kiểm thử ngoại tuyến. Trên [sáu bài tự tạo, mỗi bài ba biến thể](docs/office-six.md) chạy trong GitHub Codespaces, RC2 đạt 6/18 và RC3 đạt 18/18. Lời gọi mô hình và kết quả nhận dạng ảnh dùng kịch bản cố định. Mục tiêu 95+ cần kiểm chứng bằng bộ chấm chính thức. Giữ nguyên bộ kit, kết quả đã chạy và tệp đóng gói.
 

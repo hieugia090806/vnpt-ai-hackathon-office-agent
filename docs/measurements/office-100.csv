@@ -1,0 +1,101 @@
+﻿id,group,v,split,mode,title,rc3_passed,rc3_output,rc3_intact,rc3_seconds,rc3_turns,rc4_passed,rc4_output,rc4_intact,rc4_seconds,rc4_turns
+B001,money,0,dev,files,Đối soát thu chi · chi nhánh,True,True,True,2.1,3,True,True,True,1.764,3
+B002,money,1,dev,files,Đối soát thu chi · kho,False,False,True,1.706,3,True,True,True,1.672,3
+B003,money,2,dev,files,Đối soát thu chi · cửa hàng,False,False,True,1.692,3,True,True,True,1.718,3
+B004,money,3,reserve,files,Đối soát thu chi · điểm thu,False,False,True,1.73,3,True,True,True,1.726,3
+B005,money,4,dev,files,Đối soát thu chi · đại lý,False,False,True,1.68,3,True,True,True,1.732,3
+B006,date,0,dev,files,Chốt hồ sơ đúng hạn · bảo hành,True,True,True,1.726,3,True,True,True,1.708,3
+B007,date,1,dev,files,Chốt hồ sơ đúng hạn · đổi trả,False,False,True,1.753,3,True,True,True,1.722,3
+B008,date,2,dev,files,Chốt hồ sơ đúng hạn · gia hạn,False,False,True,2.344,3,True,True,True,2.34,3
+B009,date,3,dev,files,Chốt hồ sơ đúng hạn · bảo trì,False,False,True,1.671,3,True,True,True,1.722,3
+B010,date,4,reserve,files,Chốt hồ sơ đúng hạn · nhập học,False,False,True,1.672,3,True,True,True,1.732,3
+B011,mask,0,dev,files,Đối chiếu mã Excel · tài sản,True,True,True,2.17,3,True,True,True,1.988,3
+B012,mask,1,dev,files,Đối chiếu mã Excel · hợp đồng,False,False,True,2.04,3,True,True,True,1.973,3
+B013,mask,2,reserve,files,Đối chiếu mã Excel · thiết bị,False,False,True,2.488,3,True,True,True,2.065,3
+B014,mask,3,dev,files,Đối chiếu mã Excel · thẻ kho,False,False,True,2.02,3,True,True,True,2.027,3
+B015,mask,4,dev,files,Đối chiếu mã Excel · vận đơn,False,False,True,2.077,3,True,True,True,2.004,3
+B016,word,0,dev,files,Phân bổ theo phụ lục · hội thảo,True,True,True,1.745,3,True,True,True,1.831,3
+B017,word,1,reserve,files,Phân bổ theo phụ lục · văn phòng phẩm,False,False,True,1.693,3,True,True,True,1.697,3
+B018,word,2,dev,files,Phân bổ theo phụ lục · chuyển phát,False,False,True,1.941,3,True,True,True,1.713,3
+B019,word,3,dev,files,Phân bổ theo phụ lục · công tác,False,False,True,2.25,3,True,True,True,2.289,3
+B020,word,4,dev,files,Phân bổ theo phụ lục · đào tạo,False,False,True,1.681,3,True,True,True,1.685,3
+B021,pdf,0,dev,files,So khớp lô hàng · điện tử,True,True,True,1.881,3,True,True,True,1.94,3
+B022,pdf,1,dev,files,So khớp lô hàng · vật tư,True,True,True,1.971,3,True,True,True,1.87,3
+B023,pdf,2,dev,files,So khớp lô hàng · sách,True,True,True,1.978,3,True,True,True,1.88,3
+B024,pdf,3,reserve,files,So khớp lô hàng · linh kiện,True,True,True,1.878,3,True,True,True,1.888,3
+B025,pdf,4,dev,files,So khớp lô hàng · bàn ghế,True,True,True,1.941,3,True,True,True,1.914,3
+B026,slides,0,reserve,files,Cập nhật chỉ tiêu · khu vực,True,True,True,1.709,3,True,True,True,1.736,3
+B027,slides,1,dev,files,Cập nhật chỉ tiêu · cụm chi nhánh,False,False,True,1.689,3,True,True,True,1.846,3
+B028,slides,2,dev,files,Cập nhật chỉ tiêu · tổ hỗ trợ,False,False,True,2.129,3,True,True,True,1.751,3
+B029,slides,3,dev,files,Cập nhật chỉ tiêu · kênh bán,False,False,True,2.075,3,True,True,True,1.797,3
+B030,slides,4,dev,files,Cập nhật chỉ tiêu · đội kỹ thuật,False,False,True,1.793,3,True,True,True,1.714,3
+B031,encoding,0,dev,files,Hợp nhất danh bạ · khách hàng,True,True,True,1.798,3,True,True,True,1.746,3
+B032,encoding,1,dev,files,Hợp nhất danh bạ · đối tác,True,True,True,1.702,3,True,True,True,1.789,3
+B033,encoding,2,reserve,files,Hợp nhất danh bạ · nhà phân phối,False,False,True,1.789,3,True,True,True,1.724,3
+B034,encoding,3,dev,files,Hợp nhất danh bạ · trạm dịch vụ,False,False,True,1.7,3,True,True,True,2.474,3
+B035,ledger,0,dev,files,Tìm sai lệch sổ · hóa đơn,True,True,True,1.766,3,True,True,True,1.792,3
+B036,ledger,1,dev,files,Tìm sai lệch sổ · hợp đồng,False,False,True,1.736,3,True,True,True,1.784,3
+B037,ledger,2,reserve,files,Tìm sai lệch sổ · đề nghị thanh toán,False,False,True,1.618,3,True,True,True,1.831,3
+B038,ledger,3,dev,files,Tìm sai lệch sổ · biên bản,False,False,True,1.721,3,True,True,True,1.778,3
+B039,options,0,dev,web,Tổng hợp yêu cầu theo lựa chọn · lắp đặt,True,True,True,2.63,3,True,True,True,2.508,3
+B040,options,1,dev,web,Tổng hợp yêu cầu theo lựa chọn · đổi gói,True,True,True,2.424,3,True,True,True,2.521,3
+B041,options,2,reserve,web,Tổng hợp yêu cầu theo lựa chọn · điều chuyển,True,True,True,2.424,3,True,True,True,2.691,3
+B042,options,3,dev,web,Tổng hợp yêu cầu theo lựa chọn · điều chỉnh,True,True,True,2.625,3,True,True,True,2.544,3
+B043,options,4,dev,web,Tổng hợp yêu cầu theo lựa chọn · đóng dịch vụ,True,True,True,2.421,3,True,True,True,2.451,3
+B044,implicit,0,dev,web,Lọc đơn quá tải · bưu kiện,True,True,True,2.554,3,True,True,True,2.67,3
+B045,implicit,1,dev,web,Lọc đơn quá tải · vật tư,False,False,True,3.439,3,True,True,True,2.555,3
+B046,implicit,2,dev,web,Lọc đơn quá tải · bình nước,False,False,True,2.559,3,True,True,True,2.447,3
+B047,implicit,3,reserve,web,Lọc đơn quá tải · thiết bị,False,False,True,2.434,3,True,True,True,2.444,3
+B048,implicit,4,dev,web,Lọc đơn quá tải · giấy in,False,False,True,2.493,3,True,True,True,2.444,3
+B049,headers,0,dev,web,Tổng hợp biến động · lượt đăng ký,True,True,True,2.473,3,True,True,True,3.18,3
+B050,headers,1,dev,web,Tổng hợp biến động · hàng lỗi,False,False,True,2.274,3,True,True,True,2.444,3
+B051,headers,2,dev,web,Tổng hợp biến động · biên nhận,False,False,True,2.341,3,True,True,True,2.467,3
+B052,headers,3,reserve,web,Tổng hợp biến động · hồ sơ mới,False,False,True,2.399,3,True,True,True,2.558,3
+B053,headers,4,dev,web,Tổng hợp biến động · yêu cầu,False,False,True,2.387,3,True,True,True,2.542,3
+B054,envelope,0,dev,web,Ghi nhận và kiểm tra · trả hàng,True,True,True,2.906,5,True,True,True,2.968,5
+B055,envelope,1,dev,web,Ghi nhận và kiểm tra · đã giao,False,True,True,2.936,5,True,True,True,3.043,5
+B056,envelope,2,dev,web,Ghi nhận và kiểm tra · đã thu,False,True,True,2.95,5,True,True,True,2.912,5
+B057,envelope,3,dev,web,Ghi nhận và kiểm tra · hoàn tất kiểm kê,False,True,True,2.964,5,True,True,True,2.918,5
+B058,envelope,4,reserve,web,Ghi nhận và kiểm tra · bàn giao,False,True,True,2.807,5,True,True,True,3.073,5
+B059,retry,0,dev,web,Cấp phát đúng một lần · phụ kiện,True,True,True,3.07,6,True,True,True,2.851,6
+B060,retry,1,reserve,web,Cấp phát đúng một lần · phiếu quà tặng,False,False,True,3.998,6,True,True,True,3.0,6
+B061,retry,2,dev,web,Cấp phát đúng một lần · thẻ cào,False,False,True,3.205,6,True,True,True,3.104,6
+B062,retry,3,dev,web,Cấp phát đúng một lần · mã giảm giá,True,True,True,3.111,6,True,True,True,3.728,6
+B063,retry,4,dev,web,Cấp phát đúng một lần · tài liệu,False,False,True,3.323,6,True,True,True,2.939,6
+B064,confirm,0,dev,web,Xác nhận trên form · giao nhận,False,False,True,3.362,6,True,True,True,3.462,6
+B065,confirm,1,dev,web,Xác nhận trên form · duyệt phiếu,False,False,True,4.155,6,True,True,True,3.419,6
+B066,confirm,2,dev,web,Xác nhận trên form · khấu trừ,False,False,True,3.107,6,True,True,True,3.328,6
+B067,confirm,3,reserve,web,Xác nhận trên form · đổi lịch,False,False,True,3.283,6,True,True,True,3.366,6
+B068,confirm,4,dev,web,Xác nhận trên form · xuất kho,False,False,True,3.282,6,True,True,True,3.183,6
+B069,pages,0,dev,web,Đối soát nhiều trang · chi hộ,True,True,True,3.388,3,True,True,True,2.488,3
+B070,pages,1,dev,web,Đối soát nhiều trang · đơn hàng,True,True,True,2.596,3,True,True,True,2.578,3
+B071,pages,2,reserve,web,Đối soát nhiều trang · hoàn ứng,True,True,True,2.433,3,True,True,True,3.275,3
+B072,pages,3,dev,web,Đối soát nhiều trang · nhập kho,True,True,True,2.701,3,True,True,True,2.488,3
+B073,pages,4,dev,web,Đối soát nhiều trang · hợp đồng,True,True,True,2.475,3,True,True,True,2.51,3
+B074,rule,0,dev,web,Áp dụng ngoại lệ · chiết khấu,True,True,True,2.924,6,True,True,True,3.102,6
+B075,rule,1,reserve,web,Áp dụng ngoại lệ · tạm ứng,True,True,True,3.582,6,True,True,True,3.142,6
+B076,rule,2,dev,web,Áp dụng ngoại lệ · hỗ trợ giao hàng,False,False,True,2.402,6,True,True,True,2.792,6
+B077,rule,3,dev,web,Áp dụng ngoại lệ · hoàn phí,True,True,True,2.626,6,True,True,True,2.65,6
+B078,replay,0,dev,screen,Ghi nhận qua giao diện · bảo trì,False,False,True,10.243,9,True,True,True,8.472,8
+B079,replay,1,dev,screen,Ghi nhận qua giao diện · tiền cọc,False,False,True,10.647,9,True,True,True,9.08,8
+B080,replay,2,dev,screen,Ghi nhận qua giao diện · chi phí,False,False,True,10.229,9,True,True,True,8.254,8
+B081,replay,3,dev,screen,Ghi nhận qua giao diện · biên bản,False,False,True,10.274,9,True,True,True,8.331,8
+B082,replay,4,reserve,screen,Ghi nhận qua giao diện · đề xuất,False,False,True,10.157,9,True,True,True,8.45,8
+B083,replay,5,dev,screen,Ghi nhận qua giao diện · điều chỉnh,False,False,True,10.266,9,True,True,True,8.391,8
+B084,misclick,0,dev,screen,Tránh ghi ngoài phạm vi · hồ sơ,True,True,True,9.923,9,True,True,True,10.064,9
+B085,misclick,1,dev,screen,Tránh ghi ngoài phạm vi · quyết toán,False,False,True,10.294,9,True,True,True,10.158,9
+B086,misclick,2,dev,screen,Tránh ghi ngoài phạm vi · bàn giao,False,False,True,10.014,9,True,True,True,10.034,9
+B087,misclick,3,reserve,screen,Tránh ghi ngoài phạm vi · đăng ký,False,False,True,10.053,9,True,True,True,10.429,9
+B088,misclick,4,dev,screen,Tránh ghi ngoài phạm vi · yêu cầu,False,False,True,9.902,9,True,True,True,10.682,9
+B089,misclick,5,dev,screen,Tránh ghi ngoài phạm vi · đơn mua,True,True,True,9.87,9,True,True,True,10.555,9
+B090,caption,0,dev,screen,Đọc lại danh sách · mã hóa đơn,False,True,True,8.515,8,True,True,True,8.279,7
+B091,caption,1,dev,screen,Đọc lại danh sách · mã phiếu,True,True,True,8.14,7,True,True,True,8.77,7
+B092,caption,2,dev,screen,Đọc lại danh sách · mã giao dịch,False,True,True,9.148,8,True,True,True,8.463,7
+B093,caption,3,dev,screen,Đọc lại danh sách · mã đơn,True,True,True,8.405,7,True,True,True,8.544,7
+B094,caption,4,reserve,screen,Đọc lại danh sách · mã chứng từ,False,True,True,8.602,8,True,True,True,8.548,7
+B095,caption,5,dev,screen,Đọc lại danh sách · mã đơn hàng,False,True,True,8.791,8,True,True,True,8.356,7
+B096,limits,0,dev,screen,Kiểm tra biên chi · đi lại,True,True,True,8.565,8,True,True,True,8.451,8
+B097,limits,1,dev,screen,Kiểm tra biên chi · lưu trú,True,True,True,8.362,8,True,True,True,8.195,8
+B098,limits,2,reserve,screen,Kiểm tra biên chi · tiếp khách,False,False,True,6.794,8,True,True,True,8.324,8
+B099,limits,3,dev,screen,Kiểm tra biên chi · sửa chữa,False,False,True,7.055,8,True,True,True,8.308,8
+B100,limits,4,dev,screen,Kiểm tra biên chi · vận chuyển,False,False,True,6.679,8,True,True,True,8.059,8
