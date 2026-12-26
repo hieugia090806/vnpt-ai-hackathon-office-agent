@@ -116,7 +116,11 @@ def prepare(cid, mode, folder):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("case", catalog(), ids=lambda c: c["id"] + "-" + c["split"])
-async def test_workflow(case):
+async def test_workflow(case, monkeypatch):
+    # Independent virtual quotas for scripted clients. No gateway traffic.
+    from brok_agent import llm as gateway
+
+    monkeypatch.setattr(gateway, "PACE", gateway.Pace())
     root = Path(os.environ["OFFICE100_OUT"]) / case["id"]
     files = root / "files"
     files.mkdir(parents=True, exist_ok=False)

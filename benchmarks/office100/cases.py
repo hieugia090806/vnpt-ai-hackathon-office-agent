@@ -28,7 +28,7 @@ GROUPS = [
     ("caption", 6, "Đọc lại danh sách", "mã hóa đơn|mã phiếu|mã giao dịch|mã đơn|mã chứng từ|mã đơn hàng"),
     ("limits", 5, "Kiểm tra biên chi", "đi lại|lưu trú|tiếp khách|sửa chữa|vận chuyển"),
 ]
-HOLD = [3, 4, 2, 1, 3, 0, 1, 2, 2, 0, 3, 4, 1, 3, 2, 1, 4, 3, 0, 2]
+HOLD = [3, 4, 2, 1, 3, 0, 2, 2, 2, 3, 3, 4, 1, 3, 2, 1, 4, 3, 4, 2]
 
 
 def catalog():
