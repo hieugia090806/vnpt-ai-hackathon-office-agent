@@ -1,16 +1,48 @@
-# Brok Assistant 1.3.0rc1 | Engineering audit
+# Brok Assistant 1.3.0rc2 | Engineering audit
 
 **Recommendation.** Use the candidate on a separate kit workspace for the six graded examples at concurrency one. Keep the existing submitted results untouched. The highest documented official result remains 85.5 for v1.1. There is no verified basis for claiming a new rank or replacing a validated competition build yet.
 
+## RC2 verification
+
+Runtime commit `d76718f` passed 179/179 offline tests on a clean checkout. This includes 24 matched cases and 32 additional edge and integration cases. RC1 fixtures were updated to supply structured fields, enabled button metadata and an explicit OCR completion flag. The same decision tests ran three times against each version.
+
+| Scripted input family | RC1 `caf4a3c` per run | RC2 per run |
+|---|---:|---:|
+| Button label, disabled state, stale frame, replay and subsequent GUI read | 4/10 | 10/10 |
+| Matching named HTML and JSON columns, including a note with a literal pipe | 2/5 | 5/5 |
+| Financial thresholds, dates and a failed GUI predicate | 3/9 | 9/9 |
+| Total | 9/24 | 24/24 |
+
+These are selected regression tests. The caller supplies the desired action and predicates. RC1 ignores unknown fields. The comparison measures tool handling of those inputs. It cannot estimate how often the live models will interpret an exception correctly, emit the fields or recognize a row. A verified status records an observed match, without proving the underlying policy decision. The 95+ target requires a fresh official evaluation.
+
+- **Before acting** the harness evaluates supplied `checks` using decimal amounts and ISO dates. It validates a whole request batch before sending. The model still has to extract the applicable rule, amounts, currency and date from the right source. Missing predicates are possible on tasks without explicit constraints.
+- **On screen** each declared write checks the label and enabled state from a fresh crop. A visible conflicting row ID stops the click. Some buttons sit outside tables and have no visible ID. A subsequent complete numbered transcript can verify a unique row. An omitted page gets at most one targeted retry per call when over 75 seconds remain, with a 20-second timeout. Overlapping rows, clipped transcripts, ambiguous headers and non-tabular forms can require more inspection.
+- **On web tasks** read-back keeps named fields and shares a GET across records on the same URL. Known partial JSON responses stay unverified. The local HTTP integration test persisted one record in both the ordinary case and the dropped-response case. Only the loopback application was contacted.
+- **Next experiment** run the six graded examples at concurrency one. Audit disagreements on identical button labels in adjacent rows, multi-step confirmations, missing page numbers and policy exceptions. Compare completion, wrong actions, time and token use with the same inputs on RC1. Repeat difficult variants three times before a fresh 100-task batch. Record absent scores separately from zeroes.
+
+Reproduce the paired comparison in a fresh working directory with the development dependencies installed.
+
+~~~bash
+git worktree add --detach ../brok-rc1 caf4a3c
+cp tests/test_decisions.py ../brok-rc1/tests/
+for n in 1 2 3
+do
+  (cd ../brok-rc1 && python -m pytest -q tests/test_decisions.py)
+  python -m pytest -q tests/test_decisions.py
+done
+python -m pytest -q
+python scripts/probes.py
+~~~
+
 ## Provenance and constraints
 
-The fresh clone was clean on main at cd23948e770d65d08da19358d6e7f38edd7cb3d1. Local branch baseline/v1.2-cd23948 preserves it. Branch optimization/verified-execution contains runtime and test changes at f9d0827, followed by documentation. No remote branch was pushed. No credentials, private task material, jobs or organizer packages accompany this branch.
+The fresh clone was clean on main at cd23948e770d65d08da19358d6e7f38edd7cb3d1. Local branch baseline/v1.2-cd23948 preserves it. Branch optimization/verified-execution contains runtime and test changes at f9d0827, followed by documentation. The branch is now under review in [PR #2](https://github.com/hieugia090806/vnpt-ai-hackathon-office-agent/pull/2). No credentials, private task material, jobs or organizer packages accompany this branch.
 
 The 23 December English and Vietnamese design PDFs describe a four-step proposal. The architecture PDF shows Swift as default. The 24 December handbook predates the team's second batch and recommends two workers in parts of its runbook. The 74-entry journal supersedes those recommendations, especially entries 37, 55, 62, 65, 68 and 71. The five-stage implementation and Pro-first routing remain. The supplied screenshot shows timeout, quota and optional-package warnings. It does not measure frequency, and the 4,096-token truncation message reflects an older limit than cd23948.
 
 The [organizer's Track 2 rules](https://vnptai.io/sovereign-intelligence-now) specify 600 seconds, three organizer models via their gateway, 100 public tasks and reference-only Round 1 accuracy. Hidden scoring allocates 70 points to accuracy, 20 to completing the same task across three runs and 10 to token efficiency per completed task. The public wording does not give normalization, pricing or a quota contract. No composite was computed. Public wording calls the tool btc and lists the report among submission materials. The team's kit instructions call it track2. Follow the installed kit and portal Instruction for the exact mechanism. Never insert a report into an already packed ZIP.
 
-## Baseline and measurements
+## Historical baseline and RC1 measurements
 
 | Evidence | Result | Interpretation |
 |---|---|---|

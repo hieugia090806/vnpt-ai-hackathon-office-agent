@@ -480,3 +480,13 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 - **Nguyên nhân:** ảnh đầu được xử lý riêng, ngoại lệ cuộn không xét thay đổi màn hình, yêu cầu lớn chưa có chặn theo ngân sách.
 - **Đã sửa:** giữ ảnh mới nhất, kiểm tra ảnh trước bấm, đánh dấu cuộn không tiến triển, giới hạn lượt dự phòng theo token và thời gian.
 - **Lần sau:** đo chi phí trên tác vụ thật. Xem docs/optimization.md để phân biệt số đo mô phỏng với điểm của đội.
+
+### 78. Bấm nhầm nút và đọc nhầm cột · RC2
+
+Bản cũ có thể bấm vào nút từ chối khi cần duyệt. Trên web, trạng thái mong đợi xuất hiện ở ô ghi chú cũng có thể được tính là đã lưu. RC2 kiểm tra nhãn nút, trạng thái khóa và mã dòng khi đọc được. Sau ghi, đối chiếu đúng cột trên một hàng duy nhất. Nếu màn hình đổi trước khi bấm thì cho nhắm lại. Nếu máy chủ mất phản hồi thì đọc lại trước, không gửi trùng.
+
+### 79. Hạn mức, ngày và ảnh bị thiếu · RC2
+
+Công cụ kiểm tra điều kiện do mô hình khai báo trước khi gửi cả lô hoặc bấm ghi. Số tiền mơ hồ, ngày không tồn tại hoặc điều kiện sai sẽ chặn thao tác. Nếu chỉ thiếu một ảnh và còn đủ thời gian thì đọc lại riêng ảnh đó. Mô hình vẫn có thể hiểu nhầm ngoại lệ hoặc bỏ sót điều kiện.
+
+Đối chứng cùng 24 ca mô phỏng trong ba lượt cho kết quả RC1 đạt 9/24, RC2 đạt 24/24 ở mỗi lượt. Bộ kiểm thử đầy đủ đạt 179/179. Cần chạy sáu bài mẫu và đo trên bộ chấm chính thức trước khi kết luận về mốc 95+. Xem docs/optimization.md để chạy lại.
