@@ -1,6 +1,6 @@
 # Brok Assistant: AI agent xử lý office tasks
 
-**Official Agent version 1.0 (v1.0)** · bản cập nhật 1.2.1 (27/12/2026)
+**Official Agent version 1.0 (v1.0)** · bản cập nhật 1.3 (28/12/2026)
 
 A bilingual (Vietnamese–English) AI agent that plans, executes and checks office tasks, built for VNPT AI Hackathon 2026, Track 2: The Builder.
 
@@ -27,13 +27,13 @@ python <thư mục repo>/scripts/summary.py jobs/thu1
 Chạy cả 100 bài rồi đóng gói để nộp:
 
 ```bash
-track2 batch run --batch-id b0003 --agent-import-path brok_agent.agent:BrokAgent -n 1
-track2 submit pack b0003
+track2 batch run --batch-id b0004 --agent-import-path brok_agent.agent:BrokAgent -n 1
+track2 submit pack b0004
 ```
 
 - Mỗi `batch-id` chỉ dùng một lần. Không mở ra sửa file ZIP, sửa là 0 điểm.
 - **Nên chạy `-n 1`.** Một khóa được 20 lượt gọi và khoảng 200 nghìn token mỗi phút, 150 triệu token mỗi ngày, chung cho cả ba mô hình. Token của V Pro bị tính nặng hơn khoảng 1,6 lần (đo ngày 26/12/2026). Chạy `-n 2` thì hai bài phải chờ nhau, bài dài dễ hết 10 phút.
-- Batch dừng giữa chừng thì chạy tiếp bằng `track2 batch resume b0003`.
+- Batch dừng giữa chừng thì chạy tiếp bằng `track2 batch resume b0004`.
 - **V Pro có hạn mức riêng 40 triệu token mỗi ngày.** Một batch dùng gần hết, nên ngày đó không chạy bộ thử nào khác bằng key của đội. Terminal báo "HẾT HẠN MỨC NGÀY" thì bấm Ctrl+C, chờ V Pro mở lại rồi `resume`.
 - Đổi cấu hình khi thử: thêm `--ak tên=giá_trị`, ví dụ `--ak model_files=pro`. Danh sách nằm trong `brok_agent/config.py`.
 
@@ -46,7 +46,22 @@ python -m pytest
 
 ## Đã thử đến đâu
 
-**Điểm trên cổng nộp bài:** batch `b0001`, bản 1.0, được **80,3**; batch `b0002`, bản 1.1, được **85,5** (8 giờ 50 phút, 36,6 triệu token). Bản 1.2 chưa chạy đủ 100 bài nên chưa có điểm.
+**Điểm trên cổng nộp bài:** batch `b0001`, bản 1.0, được **80,3**; batch `b0002`, bản 1.1, được **85,5** (8 giờ 50 phút, 36,6 triệu token). Batch `b0003`, bản 1.2, dừng ở bài 78 vì V Pro hết hạn mức ngày, không nộp.
+
+### Bản 1.3 (28/12/2026)
+
+V Pro có lúc chỉ nhận khoảng 3 lượt gọi mỗi phút. Khi đó V Flash xem tiếp hoặc điền form, còn mọi quyết định, bước lưu và tệp kết quả vẫn do V Pro làm. Đã chạy thử mỗi bài một lần, lúc V Pro bị siết hoặc vừa thoáng lại:
+
+| Bài công khai | Trước đó | Bản 1.3 |
+| --- | --- | --- |
+| `d2.duyet-chi-quy.s0100` | hết giờ ở `b0002` và `b0003` | xong, 361 s |
+| `d6.han-muc-cong-no.s0100` | hết giờ hai lần khi V Pro bị siết | xong, 484 s |
+| `d5.doi-chieu-ba-ben.s0100` | xong, 339 s | xong, cùng kết quả, 445 s |
+| `d5.don-hang-b2b.s0101` | hết giờ ở `b0003` | vẫn hết giờ, 536 s (chạy chung lượt gọi với bài khác), đã gửi đơn và thư |
+
+Bài mẫu có bộ chấm: `d1.tra-cuu-doanh-so` 1.0 (526 s, trước khi sửa mục 87 được 0.375), `d6.huy-doi-don` 1.0 (149 s).
+
+Bài công khai không có bộ chấm nên "xong" không có nghĩa là chắc chắn đúng.
 
 ### Bản 1.2 (26/12/2026)
 
@@ -125,7 +140,7 @@ Lần đầu bài `d1.tra-cuu-doanh-so` chỉ được 0.375, vì agent bỏ só
 Chưa thử, hoặc chưa đủ để kết luận:
 
 - Hai bài mẫu `d4` và `d5` đạt 1.0 với bản 1.0 trên Codespace của đội, chưa chạy lại với bản 1.1 và 1.2.
-- Đủ 100 bài với bản 1.2. Các lỗi đã sửa nằm ở mục 21 đến 83 trong `nhat-ky.md`.
+- Đủ 100 bài với bản 1.2. Các lỗi đã sửa nằm ở mục 21 đến 87 trong `nhat-ky.md`.
 - Các bài màn hình khi container không có mạng. `openpyxl` đi kèm agent nên bài Excel không cần tải gì; thư viện phụ (pandas, python-docx, pdfplumber) chỉ được cài khi có mạng.
 - Mô hình Pro đôi lúc treo. Sau 10 giây im lặng agent hỏi thêm một lượt giống hệt và dùng câu trả lời đến trước; cả hai cùng im lặng thì chuyển sang Swift.
 

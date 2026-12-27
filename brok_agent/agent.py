@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import os
 from pathlib import Path
@@ -16,9 +17,9 @@ from harbor.agents.terminus_2.terminus_2 import Terminus2
 from . import __version__, checker, planner
 from .config import Clock, Config
 from .conversation import Conversation, image_message
-from .llm import LLM, ContextTooLong, OutOfTime, Reply, parse_arguments
+from .llm import LLM, Busy, ContextTooLong, OutOfTime, Reply, parse_arguments
 from .prompts import load
-from .tools import run_tool, schemas
+from .tools import only_looks, run_tool, schemas
 from .tools.base import HELPER, HELPER_SOURCE, HOME, Container, State, ToolResult
 from .trajectory import Trajectory
 
@@ -96,6 +97,10 @@ class BrokAgent(BaseAgent):
             await asyncio.wait({asyncio.create_task(llm.close())}, timeout=5)
 
 
+SPARE = ("Nghĩ ngắn gọn: dữ kiện nào CÒN THIẾU để quyết định, và lấy nó ở đâu nhanh nhất. Chỉ xem thêm dữ kiện đó, KHÔNG xem lại trang đã đọc, KHÔNG bấm nút ghi nhận. "
+         "Gộp mọi thao tác cần thiết (mở, chọn, screenshot, mở tiếp, screenshot) vào MỘT lần gọi công cụ.")
+
+
 class Run:
     """One task from start to end. Holds every piece of state, because several tasks share one process."""
 
@@ -109,6 +114,7 @@ class Run:
         self.last_images: list[bytes] = []
         self.warned = self.nudged = self.asked_to_act = self.halfway = False
         self.last_call, self.same = None, 0
+        self.spares = self.refusals = 0        # steps in a row by the spare model; refusals of V Pro in a row
 
     async def go(self) -> None:
         work = asyncio.create_task(self.work())
@@ -168,6 +174,7 @@ class Run:
         """One model call and the tools it asks for. True when the run is over."""
         self.warn_when_late()
         reply, record = await self.ask()
+        self.state.spare = self.spares > 0 and record["extra"]["purpose"] == "spare"
         if reply.finish_reason == "length":
             # Cut off, mostly because the model fell into a loop. Its text would only feed the loop, so it is not kept.
             self.logger.warning("câu trả lời bị cắt ở %s token, hỏi lại bằng mô hình mạnh hơn", reply.completion_tokens)
@@ -223,15 +230,52 @@ class Run:
             self.state.decide_next = False
         # Forcing a tool call and reasoning do not mix well, so reasoning is off when a call is required.
         choice = "required" if self.nudged else None
+        careful = effort != "off" or choice
         for attempt in range(3):
             await self.talk.compact(self.summarise, config.compact_at, force=attempt > 0)
+            if role == "pro" and not careful and (spare := await self.spare_step()):
+                return spare
             try:
-                reply = await self.llm.call(self.talk.messages(), role=role, effort="off" if choice else effort, tools=self.tools,
-                                            tool_choice=choice, on_reply=keep)
+                ask = functools.partial(self.llm.call, self.talk.messages(), role=role, effort="off" if choice else effort, tools=self.tools,
+                                        tool_choice=choice, on_reply=keep)
+                try:
+                    reply = await ask(tell_busy=role == "pro" and not careful and self.refusals < 3)
+                    self.refusals = 0
+                except Busy:
+                    self.refusals += 1
+                    if spare := await self.spare_step():
+                        return spare
+                    reply = await ask()
                 return reply, record["step"]
             except ContextTooLong as e:
                 self.logger.warning("ngữ cảnh quá dài, rút gọn lần %d: %s", attempt + 1, str(e)[:200])
         raise OutOfTime
+
+    async def spare_step(self) -> tuple[Reply, dict] | None:
+        """V Pro has used its tokens of this minute. Instead of waiting, another model takes the next step, but only a step that looks
+        at something: a write, a result file or `finish` is thrown away and left to V Pro. Near the end it may also write the result file."""
+        wait, config, record = self.llm.closed_for("pro"), self.config, {}
+        if not config.model_spare or wait < 5 or self.spares >= config.spare_steps:
+            self.spares = 0
+            return None
+        self.spares += 1
+
+        def keep(reply: Reply) -> None:
+            record["step"] = self.log.reply(reply, "spare")
+
+        try:
+            async with asyncio.timeout(wait + 2):
+                reply = await self.llm.call([*self.talk.messages(), {"role": "user", "content": SPARE}], role=config.model_spare,
+                                            effort=config.reasoning_spare, tools=self.tools, max_tokens=4000, on_reply=keep, think_only=True)
+        except (openai.APIError, ContextTooLong, OutOfTime, TimeoutError):
+            return None
+        if reply.finish_reason != "length" and reply.tool_calls and all(
+                only_looks(c) or self.warned and c.name in ("write_output", "run_python", "run_command", "finish") for c in reply.tool_calls):
+            return reply, record["step"]
+        for call in reply.tool_calls:
+            self.log.observe(record["step"], call.id, "Không chạy: bước này để V Pro quyết định.")
+        self.spares = config.spare_steps
+        return None
 
     async def summarise(self, prompt: str) -> str:
         reply = await self.llm.call([{"role": "system", "content": "Bạn ghi biên bản công việc chính xác."}, {"role": "user", "content": prompt}],
@@ -317,7 +361,7 @@ class Run:
         if not issues and can_correct and self.corrections == 0 and self.clock.elapsed < self.config.review_deadline:
             images = self.last_images if self.state.kind == "screen" else []
             try:
-                async with asyncio.timeout(self.config.review_timeout):
+                async with asyncio.timeout(self.config.review_timeout + self.llm.closed_for("pro")):
                     issues = await checker.check_meaning(self.llm, self.instruction, self.seen, self.plan, self.state, found.evidence, summary,
                                                          images, self.state.facts, self.recorder("review"))
             except (openai.APIError, OutOfTime, TimeoutError) as e:        # the work is done; a failed review must not void it

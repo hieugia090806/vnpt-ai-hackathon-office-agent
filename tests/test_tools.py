@@ -10,7 +10,7 @@ from brok_agent.config import Config
 from brok_agent.container import brok
 from brok_agent.conversation import Conversation, image_message, size
 from brok_agent.planner import expected_outputs
-from brok_agent.tools import images, run_tool, schemas, screen
+from brok_agent.tools import images, only_looks, run_tool, schemas, screen
 from brok_agent.tools.base import HELPER, HELPER_SOURCE, HOME, Container, State
 from brok_agent.tools.screen import with_xy
 from brok_agent.tools.shell import writes_to_site
@@ -394,3 +394,25 @@ def test_deleted_text_in_a_word_file_is_marked():
     paragraph = brok.ElementTree.fromstring(f'<w:p {ns}><w:r><w:t>Hạn mức </w:t></w:r><w:del><w:r><w:delText>15</w:delText></w:r></w:del>'
                                             '<w:ins><w:r><w:t>20</w:t></w:r></w:ins></w:p>')
     assert brok.docx_paragraph(paragraph) == "Hạn mức ~~15~~20"
+
+
+@pytest.mark.parametrize("name, arguments, looks", [
+    ("run_python", {"code": "print(brok.rows('/phieu'))"}, True),
+    ("run_python", {"code": "for r in rows:\n    if r['n'] > 5: print(r['a'].replace('.', ''))"}, True),
+    ("run_command", {"command": "grep -c x /app/a.log 2>/dev/null | head"}, True),
+    ("run_command", {"command": "echo 1 > /tmp/a"}, False),
+    ("run_python", {"code": "open('/app/output/a.csv','w').write('x')"}, False),
+    ("run_command", {"command": "tar xf a.tar"}, False),
+    ("http_request", {"requests": [{"url": "http://a.local/x"}]}, True),
+    ("http_request", {"requests": [{"url": "http://a.local/x", "method": "POST", "data": {"a": 1}}], "reason": "r"}, False),
+    ("http_request", {"requests": [{"url": "http://a.local/x", "data": {"a": 1}}]}, False),
+    ("http_request", {"send_held": True}, False),
+    ("gui", {"actions": [{"type": "scroll"}, {"type": "screenshot"}]}, True),
+    ("gui", {"actions": [{"type": "click", "point": [1, 2]}], "commits": True}, False),
+    ("gui", {"actions": [{"type": "fill", "text": "a"}]}, True),
+    ("gui", {"actions": [{"type": "goto", "text": "http://a"}, {"type": "click", "point": [1, 2]}]}, False),
+    ("gui", {"actions": [{"type": "key", "keys": ["enter"]}]}, False),
+    ("write_output", {"path": "a", "content": "b"}, False),
+    ("finish", {"summary": "x"}, False)])
+def test_only_looks(name, arguments, looks):
+    assert only_looks(ToolCall("1", name, arguments)) is looks

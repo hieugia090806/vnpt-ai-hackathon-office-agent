@@ -478,3 +478,25 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 
 - **Chuyện gì:** `d5.don-hang-b2b` s0100 và s0101 của `b0003` quá xa giới hạn 600 giây dù agent tự dừng ở giây 580. Giống mục 69, có thể máy Codespace bị treo. Chưa xem được nhật ký của hai bài này.
 - **Lần sau:** xem mốc thời gian trong `trajectory.json` và `trial.log` của hai bài trước khi kết luận.
+
+### 84. V Pro bị siết số lượt mỗi phút, bài màn hình hết giờ (28/12/2026) · Đã sửa ở bản 1.3
+
+- **Chuyện gì:** từ 00:07 đến khoảng 01:20, V Pro chỉ nhận 30 đến 60 nghìn token mỗi phút (khoảng 3 lượt gọi của agent), trong khi ngày 26/12 nhận trên 120 nghìn. Bài `d6.han-muc-cong-no` hết giờ hai lần vì mỗi phút phải chờ 20 đến 40 giây. Khoảng 01:45 thì hạn mức thoáng trở lại.
+- **Đã sửa:** mã 429 chỉ đóng riêng mô hình bị từ chối. Trong lúc V Pro đóng, V Flash làm tiếp tối đa 2 bước chỉ xem hoặc điền form; bước ghi, tệp kết quả và `finish` của V Flash bị bỏ, để V Pro làm. Hội thoại được rút gọn sớm hơn (20 nghìn token).
+- **Cách tránh:** đo lại hạn mức ngay trước khi chạy batch, đừng dùng số đo của hôm trước.
+
+### 85. Để V Flash đi nhiều bước liền thì nó đi vòng (28/12/2026) · Đã sửa
+
+- **Chuyện gì:** cho 6 bước liền, không suy luận: mỗi bước V Flash chỉ bấm một chỗ, quay lại trang đã xem, làm hội thoại dài thêm mà không gần kết quả hơn.
+- **Đã sửa:** tối đa 2 bước, có suy luận, được nhắc chỉ lấy dữ kiện còn thiếu và gộp thao tác vào một lần gọi.
+
+### 86. Bị từ chối lượt gọi lúc sát giờ làm bài chạy lại từ đầu (28/12/2026) · Đã sửa
+
+- **Chuyện gì:** gần hết giờ mà gặp 429 thì agent báo `RateLimitError`, kit xóa bài và chạy lại, mất thêm 9 phút mỗi lần.
+- **Đã sửa:** không kịp chờ sang phút mới thì kết thúc như bài hết giờ, giữ phần đã làm. Chỉ khi hết hạn mức ngày mới báo `RateLimitError`.
+
+### 87. Hết giờ soát lỗi vì chờ lượt gọi, bài mẫu `d1` tụt còn 0.375 (28/12/2026) · Đã sửa
+
+- **Chuyện gì:** script in ra tổng 515.428.000, phần trừ 3.095.000 nhưng kết quả ghi 513.658.000, vì bỏ qua một phiếu hoàn của đơn tháng trước. Script có in cảnh báo mà agent không để ý. Bước soát lỗi có 60 giây thì dùng gần hết để chờ V Pro sang phút mới, nên không kịp báo.
+- **Đã sửa:** giờ chờ lượt gọi không tính vào 60 giây; người soát phải cộng trừ lại các số trong báo cáo; báo cáo phải viết đủ phép tính và khớp với tệp.
+- **Lần sau:** chạy lại bài mẫu có chấm điểm sau mỗi thay đổi về lượt gọi, không chỉ nhìn bài có "xong" hay không.

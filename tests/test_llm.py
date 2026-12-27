@@ -157,3 +157,10 @@ async def test_thinking_that_takes_too_long_is_asked_again_with_less(make_llm):
     client.chat.completions.create = slow_thinker
     assert (await llm.call(ASK, role="pro", effort="medium")).content == "xong"
     assert asked == ["medium", "low"]
+
+
+async def test_a_refusal_closes_one_model_and_can_be_told_at_once(make_llm):
+    llm, _ = make_llm(gateway_error(openai.RateLimitError, 429))
+    with pytest.raises(llm_module.Busy):
+        await llm.call(ASK, role="pro", tell_busy=True)
+    assert llm.closed_for("pro") > 0 and llm.closed_for("flash") == 0

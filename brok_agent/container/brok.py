@@ -1027,7 +1027,7 @@ def enlarge(target):
     """Twice the size: measured on 24/12/2026, V Pro points within 2 pixels on this and up to 24 pixels off on the original.
     JPEG keeps the request small."""
     bigger = str(target) + ".jpg"
-    return bigger if sh(["convert", str(target), "-resize", "200%", "-quality", "88", bigger]).returncode == 0 else str(target)
+    return bigger if sh(["convert", str(target), "-resize", "200%", "-quality", "70", bigger]).returncode == 0 else str(target)
 
 
 HISTORY = {"back": ["alt", "left"], "forward": ["alt", "right"], "reload": ["f5"], "refresh": ["f5"]}

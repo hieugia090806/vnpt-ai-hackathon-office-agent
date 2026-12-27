@@ -227,3 +227,24 @@ async def test_step_after_step_of_enlarging_pictures_is_named(make_run):
     run.staring(look), run.staring(look)
     assert "KHÔNG chạy" in (await run.use(look)).text
     assert not run.staring(SimpleNamespace(name="write_output", arguments={})) and not run.state.stares
+
+
+async def test_while_pro_waits_another_model_only_looks(make_run, environment, monkeypatch):
+    look = answer("", ("run_command", {"command": "cat /app/files/so.txt"}))
+    run, client = await make_run(PLAN, look, answer("", WRITE), answer("2 + 3 = 5", WRITE), answer("", ("finish", {"summary": "đã ghi"})), PASS)
+    left = iter([40, 30, 0, 0, 0, 0])
+    monkeypatch.setattr(run.llm, "closed_for", lambda role: next(left))
+    await run.go()
+    assert run.ended == "xong"
+    assert [r["model"][-5:] for r in client.requests] == ["v-pro", "flash", "flash", "v-pro", "v-pro", "v-pro"]     # the write of Flash is thrown away
+    assert "Không chạy" in saved(run)["steps"][3]["observation"]["results"][0]["content"]
+
+
+async def test_a_refusal_in_the_middle_of_a_minute_hands_the_next_look_over(make_run, monkeypatch):
+    look, refused = answer("", ("run_command", {"command": "cat /app/files/so.txt"})), gateway_error(openai.RateLimitError, 429)
+    run, client = await make_run(PLAN, refused, look, answer("2 + 3 = 5", WRITE), answer("", ("finish", {"summary": "đã ghi"})), PASS)
+    left = iter([0, 40, 0, 0, 0, 0])
+    monkeypatch.setattr(run.llm, "closed_for", lambda role: next(left))
+    await run.go()
+    assert run.ended == "xong"
+    assert [r["model"][-5:] for r in client.requests] == ["v-pro", "v-pro", "flash", "v-pro", "v-pro", "v-pro"]

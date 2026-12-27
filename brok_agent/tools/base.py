@@ -79,6 +79,7 @@ class State:
     config: Config
     kind: str = "files"
     gate_shown: bool = False
+    spare: bool = False             # the call being run was written by the spare model, which may look and fill in but not save
     decide_next: bool = False       # the next model call should reason carefully
     ledger: list[str] = field(default_factory=list)
     sent: set[str] = field(default_factory=set)

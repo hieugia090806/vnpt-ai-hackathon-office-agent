@@ -19,19 +19,20 @@ CONTEXT_HINTS = ("context", "maximum", "too long", "length", "ngữ cảnh")
 
 
 class Pace:
-    """The gateway allows about 20 requests and about 200,000 tokens per calendar minute for one key (measured on 24 and
-    25/12/2026), shared by all tasks running in parallel. With long prompts the tokens run out first. After a 429 every task waits for the next minute instead of retrying blindly."""
+    """The gateway allows one key 20 requests a minute over all models and a number of tokens per calendar minute. How many V Pro gets
+    changes: on 26/12/2026 more than 120,000, in the night of 28/12 only 40,000 to 60,000 for an hour while the other models still
+    answered, later more again. So nothing is counted here: a 429 closes that one model until the next minute."""
 
     def __init__(self):
-        self.closed_until = 0.0
+        self.closed_until: dict[str, float] = {}
         self.shut: set[str] = set()     # models whose daily quota is used up: a new task then needs one refusal to know, not three
 
-    def hit(self) -> None:
+    def hit(self, model: str) -> None:
         now = time.time()
-        self.closed_until = max(self.closed_until, now - now % 60 + 60 + random.uniform(0.3, 2.0))
+        self.closed_until[model] = max(self.closed_until.get(model, 0.0), now - now % 60 + 60 + random.uniform(0.3, 2.0))
 
-    def wait(self) -> float:
-        return max(0.0, self.closed_until - time.time())
+    def wait(self, model: str) -> float:
+        return max(0.0, self.closed_until.get(model, 0.0) - time.time())
 
 
 PACE = Pace()       # one per process on purpose: the quota belongs to the key, not to a task
@@ -39,6 +40,10 @@ PACE = Pace()       # one per process on purpose: the quota belongs to the key, 
 
 class ContextTooLong(Exception):
     """The gateway refused the request because the conversation is too big."""
+
+
+class Busy(Exception):
+    """The model was refused for the rest of this minute and the caller asked to be told instead of waiting."""
 
 
 class OutOfTime(Exception):
@@ -154,6 +159,10 @@ class LLM:
         # Retries are handled here so that they can see the clock and change model.
         self.client = client or AsyncOpenAI(base_url=base_url, api_key=api_key, max_retries=0)
 
+    def closed_for(self, role: str) -> float:
+        """Seconds until this model takes requests again."""
+        return PACE.wait(self.models[role])
+
     async def close(self) -> None:
         await self.client.close()
 
@@ -171,7 +180,8 @@ class LLM:
         return body
 
     async def call(self, messages: list[dict], *, role: str, effort: str = "off", tools: list[dict] | None = None,
-                   tool_choice: str | None = None, max_tokens: int | None = None, on_reply=None, think_only: bool = False) -> Reply:
+                   tool_choice: str | None = None, max_tokens: int | None = None, on_reply=None, think_only: bool = False,
+                   tell_busy: bool = False) -> Reply:
         """One answer from a model. `on_reply` sees every answer received, including a discarded one, so that the
         trajectory holds each response id. Gateway errors that outlast the retries surface under their own class. think_only: an
         answer whose reasoning used up all the room is returned empty instead of being asked for without reasoning."""
@@ -185,8 +195,8 @@ class LLM:
                 body["tools"] = tools
                 if tool_choice:
                     body["tool_choice"] = tool_choice
-            if (pause := PACE.wait()) > 0:
-                if pause > self.clock.left() - 20:
+            if (pause := PACE.wait(body["model"])) > 0:
+                if pause > self.clock.left() - 12:
                     raise OutOfTime
                 await asyncio.sleep(pause + random.uniform(0, 1.5))
             started = time.monotonic()
@@ -194,17 +204,21 @@ class LLM:
                 response = await self.answer(messages, body, self.config.stall_timeout if failures or pictures else self.config.first_word_timeout)
             except openai.RateLimitError as e:
                 limited += 1
-                PACE.hit()
+                PACE.hit(body["model"])
                 self.logger.warning("gateway: hết lượt gọi trong phút này, lần %d: %s", limited, str(e)[:300])
                 name = body["model"]
+                if tell_busy and name not in PACE.shut:
+                    raise Busy from e
                 if (limited >= 3 or name in PACE.shut) and await self.others_answer(name):
                     PACE.shut.add(name)
-                    PACE.closed_until = 0.0     # the minute itself is open for the others
+                    PACE.closed_until.pop(name, None)
                     self.logger.error("gateway: %s HẾT HẠN MỨC NGÀY (mô hình khác vẫn trả lời). Dừng bài này để không cháy bài; "
                                       "chờ hạn mức mở lại rồi chạy `track2 batch resume <mã batch>`", name)
                     raise
-                if limited >= 8 or self.clock.left() < PACE.wait() + 30:
+                if limited >= 8:
                     raise
+                if self.clock.left() < PACE.wait(name) + 12:      # the pace of the minute, not a failure: keep what has been done
+                    raise OutOfTime from e
                 continue
             except RETRYABLE as e:
                 failures += getattr(e, "asked", 1)
@@ -238,8 +252,8 @@ class LLM:
             return reply
 
     async def others_answer(self, refused: str) -> bool:
-        """True when another model still answers. The limit per minute is shared by all models, so a model that is refused alone
-        has used up its own share of the day, and waiting for the next minute does not help."""
+        """True when another model still answers. A model that is refused at the start of three minutes in a row, and alone, has used
+        up its own share of the day; waiting for the next minute does not help."""
         for name in dict.fromkeys(self.models.values()):
             if name == refused:
                 continue

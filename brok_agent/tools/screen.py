@@ -53,6 +53,9 @@ MISSED = ("CHƯA CHẠY thao tác nào. Điểm {point} không nằm trên nút 
           "Xem ảnh hiện tại dưới đây, nhắm lại TÂM nút rồi gọi lại; nếu chắc chắn điểm này đúng thì gọi lại y như cũ.")
 
 
+SPARED = "CHƯA CHẠY thao tác nào: điểm sắp bấm là nút ghi nhận, hoặc chưa đọc được là gì. Xem ảnh, nếu đúng ý thì gọi lại với commits: true."
+
+
 async def under_the_points(box: Container, state: State, llm: LLM, on_reply, actions: list[dict], commits: bool = False) -> tuple[bool, str]:
     """Names what a harmless call is about to click, read on the screen as it is before the call. Points can be off by a whole
     row, and a click that slips onto a committing button cannot be undone, so such a call is stopped. Any failure lets it through."""
@@ -74,7 +77,9 @@ async def under_the_points(box: Container, state: State, llm: LLM, on_reply, act
             reply = await llm.call([image_message(AIM, [images[i] for i in new])], role="swift", max_tokens=600, on_reply=on_reply)
             found = (json_in(reply.content) or {}).get("anh") or []
     except (openai.APIError, OutOfTime, ContextTooLong, KeyError, RuntimeError):
-        return False, ""
+        return state.spare, SPARED if state.spare else ""
+    if state.spare and (len(found) < len(new) or any(not isinstance(w, dict) or w.get("loai") == "nut" and COMMITTING.search(str(w.get("chu"))) for w in found)):
+        return True, SPARED
     if commits:
         what = found[0] if found and isinstance(found[0], dict) else {}
         if not goes_on and what.get("loai") in ("trong", "o_nhap") and aim["digests"][0] not in state.warned_points:

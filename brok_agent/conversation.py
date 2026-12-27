@@ -98,6 +98,7 @@ class Conversation:
 
     async def compact(self, summarise, limit: int, *, force: bool = False) -> None:
         """`summarise(text)` returns a summary. Used only when shortening alone does not make enough room."""
+        limit = max(limit, size(self.head) + 9_000)     # the task and the first look always stay, so there must be room beside them
         now = size(self.messages())
         if not force and now < limit:
             if now >= limit * 0.7:      # long prompts use up the tokens of the minute, so old results are cut well before the limit
@@ -108,7 +109,7 @@ class Conversation:
             return
         keep = max(2, self.keep_turns // 2) if force else self.keep_turns
         old, recent = self.turns[:-keep], self.turns[-keep:]
-        if old:
+        if old and (force or sum(size(turn) for turn in old) > 3_000):      # one short turn at a time is not worth a call
             text = "\n".join(render(m) for turn in old for m in turn)
             self.notes = await summarise(load("summary").format(notes=self.notes or "(chưa có)", history=text[:120_000]))
             self.turns = recent

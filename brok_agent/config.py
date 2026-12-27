@@ -9,8 +9,8 @@ from dataclasses import dataclass, fields
 class Config:
     # Seconds since run() started. The kit stops a run at 600 s and does not rerun it.
     wrap_up: float = 270            # file and web tasks: no more second checks of settled numbers
-    soft_deadline: float = 470      # tell the model to write its results and finish
-    review_deadline: float = 430    # no new review or correction round after this
+    soft_deadline: float = 450      # tell the model to write its results and finish
+    review_deadline: float = 400    # no new review or correction round after this
     hard_deadline: float = 545      # stop the loop whatever its state
     review_timeout: float = 60     # a reviewer that is still thinking after this has mostly lost its way
     return_by: float = 580          # run() returns by then even if a command is still going
@@ -35,6 +35,9 @@ class Config:
     # many more calls and clicked carelessly.
     look_web: str = "pro"
     look_screen: str = "pro"
+    model_spare: str = "flash"      # looks further while V Pro waits for its next minute; "" turns this off
+    reasoning_spare: str = "low"
+    spare_steps: int = 2            # at most so many in a row, then V Pro decides again
     model_read_page: str = "flash"
     model_plan: str = "pro"
     model_review: str = "pro"
@@ -56,7 +59,7 @@ class Config:
     max_tokens_reasoning: int = 12_000
 
     # Conversation size, in tokens, that triggers compaction. Swift and Pro take 64K, Flash 128K.
-    compact_at: int = 42_000
+    compact_at: int = 20_000     # V Pro has 53,300 tokens per minute: with 40,000 in every prompt it could answer once a minute
     keep_turns: int = 6
     keep_images: int = 2            # newest messages that keep their pictures; a screenshot costs about 4,000 tokens
     tool_output_chars: int = 7000

@@ -13,7 +13,7 @@ from .base import Container, State, ToolResult
 
 FINISH = {"name": "finish", "description": "Báo đã làm xong; bộ kiểm tra sẽ xem lại kết quả. Chỉ gọi khi mọi yêu cầu đã hoàn tất.",
           "parameters": {"type": "object", "required": ["summary"], "properties": {
-              "summary": {"type": "string", "description": "từng yêu cầu: đã làm gì, căn cứ nào, đã kiểm lại ra sao"}}}}
+              "summary": {"type": "string", "description": "từng yêu cầu: đã làm gì, căn cứ nào, đã kiểm lại ra sao; số nào tính ra thì viết đủ phép tính (tổng - phần trừ = kết quả) và kết quả đó phải đúng bằng số trong tệp"}}}}
 
 COMMON = [shell.RUN_COMMAND, shell.RUN_PYTHON, documents.READ_DOCUMENT, documents.WRITE_OUTPUT, images.VIEW_IMAGE, images.READ_IMAGES]
 BY_KIND = {"files": COMMON, "web": [web.HTTP_REQUEST, *COMMON],
@@ -61,6 +61,48 @@ def still_garbled(value) -> bool:
     if isinstance(value, str):
         return bool(re.search("\u00e1[\u00ba\u00bb](?=\\w)", value))
     return any(map(still_garbled, value.values() if isinstance(value, dict) else value)) if isinstance(value, (dict, list)) else False
+
+
+CHANGES = {
+    "run_python": re.compile(r"/app/output|open\([^)]*['\"][wax]b?\+?['\"]|\.(?:save|unlink|to_csv|to_excel|write_text|write_bytes|extractall)\(|shutil|subprocess"
+                             r"|os\.(?:re|sys|mk|unlink)"),
+    "run_command": re.compile(r"/app/output|\b(?:rm|mv|cp|tee|touch|mkdir|chmod|chown|ln|dd|truncate|install|tar|unzip|pip|kill|systemctl|crontab|python3?)\b|sed\s+-i"
+                              r"|(?<![0-9&>])>{1,2}\s*(?![&\s]|/dev/null)")}
+
+
+def only_looks(call: ToolCall) -> bool:
+    """True when a call saves nothing: neither in the business app nor in a file. On a screen it may fill in a form."""
+    given = call.arguments
+    if call.error or call.name not in RUN:
+        return False
+    if call.name in ("read_document", "view_image", "read_images"):
+        return True
+    if call.name in ("run_python", "run_command"):
+        text = " ".join(str(v) for v in given.values())
+        return not CHANGES[call.name].search(text) and not shell.writes_to_site(text)
+    if call.name == "http_request":
+        asked = given.get("requests")
+        asked = [asked] if isinstance(asked, dict) else asked
+        return bool(asked) and isinstance(asked, list) and not given.get("send_held") and not given.get("requests_file") and all(
+            isinstance(r, str) or isinstance(r, dict) and str(r.get("method") or "GET").upper() == "GET" and not r.get("data") and not r.get("json")
+            for r in asked)
+    if call.name == "gui":
+        steps = given.get("actions") or []
+        if not isinstance(steps, list) or given.get("commits"):
+            return False
+        moved = False
+        for a in steps:
+            if not isinstance(a, dict) or a.get("commits"):
+                return False
+            kind, keys = a.get("type"), {str(k).lower() for k in a.get("keys") or []}
+            # The screen tool reads what lies under a point before a click, but only on the page that is open now.
+            if kind in ("click", "double_click", "fill") and moved or kind == "key" and keys & {"enter", "return", "space"}:
+                return False
+            if kind not in ("screenshot", "scroll", "goto", "read_page", "wait", "click", "double_click", "fill", "type", "key"):
+                return False
+            moved = moved or kind == "goto"
+        return True
+    return False
 
 
 async def run_tool(call: ToolCall, box: Container, state: State, llm: LLM, on_reply) -> ToolResult:
