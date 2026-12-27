@@ -124,7 +124,8 @@ class Run:
             # Surface it under its own class so that the kit can rerun the task, unless only the last touches were missing.
             self.ended = f"lỗi gateway {type(e).__name__}"
             acted = self.state.kind == "files" or self.state.ledger      # a report alone is not the work when the task is in an app
-            if self.clock.elapsed < self.config.soft_deadline or not self.outputs or not acted:
+            # Out of quota always surfaces: only then does `track2 batch resume` run the task again.
+            if isinstance(e, openai.RateLimitError) or self.clock.elapsed < self.config.soft_deadline or not self.outputs or not acted:
                 raise
             if (await checker.check_files(self.box, self.outputs)).problems:
                 raise

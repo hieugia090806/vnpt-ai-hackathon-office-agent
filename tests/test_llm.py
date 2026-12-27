@@ -3,6 +3,7 @@ import asyncio
 import openai
 import pytest
 
+from brok_agent import llm as llm_module
 from brok_agent.config import Clock, Config
 from brok_agent.llm import ContextTooLong, OutOfTime, json_in, parse_arguments, pick_models
 
@@ -29,6 +30,25 @@ async def test_lasting_gateway_errors_keep_their_class(make_llm, kind, status):
     with pytest.raises(kind) as caught:
         await llm.call(ASK, role="swift")
     assert type(caught.value) is kind       # the kit compares exact class names
+
+
+async def test_a_model_out_of_its_daily_quota_stops_the_task_early(make_llm):
+    refused = [gateway_error(openai.RateLimitError, 429) for _ in range(3)]
+    llm, client = make_llm(*refused, answer("ok"), refused[0], answer("ok"), answer("xong"))
+    with pytest.raises(openai.RateLimitError):
+        await llm.call(ASK, role="pro")
+    assert [r["model"].endswith("v-pro") for r in client.requests] == [True, True, True, False]
+    with pytest.raises(openai.RateLimitError):      # the next task knows after one refusal
+        await llm.call(ASK, role="pro")
+    assert len(client.requests) == 6
+    assert (await llm.call(ASK, role="pro")).content == "xong"       # open again
+    assert not llm_module.PACE.shut
+
+
+async def test_a_limit_shared_by_all_models_is_waited_out(make_llm):
+    llm, client = make_llm(*[gateway_error(openai.RateLimitError, 429) for _ in range(5)], answer("xong"))
+    assert (await llm.call(ASK, role="pro")).content == "xong"
+    assert not llm_module.PACE.shut
 
 
 async def test_a_second_timeout_moves_to_another_model(make_llm):

@@ -459,3 +459,22 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 
 - **Chuyện gì:** `read_page` đã chép đủ quy chế, V Pro nhìn ảnh nhỏ lại tưởng còn thiếu nên phóng to, cuộn lại, và đọc nhầm một con số.
 - **Đã sửa:** kết quả ghi rõ là đã đọc trọn trang và bản chép đáng tin hơn ảnh nhỏ.
+
+> Mục 75 đến 80 nằm ở nhánh `optimization/verified-execution` (bản 1.3.0rc), nên ở đây đánh số tiếp từ 81.
+
+### 81. Hết hạn mức ngày của V Pro giữa batch, cháy 8 bài (27/12/2026) · Đã sửa ở bản 1.2.1
+
+- **Chuyện gì:** batch `b0003` đến bài 78 thì V Pro từ chối mọi lượt gọi (mã 429), V Flash và V Swift vẫn trả lời. Agent tưởng chỉ hết lượt trong phút, nên mỗi lần thử chờ khoảng 8 phút, mỗi bài 3 lần thử.
+- **Nguyên nhân:** V Pro có hạn mức riêng 40 triệu token mỗi ngày (tài liệu API v1.2, mục 3.8). Key của đội chạy batch cùng ngày với bộ thử Reason100, nên nhiều khả năng hai việc cộng lại vượt mức này. `b0002` dùng khoảng 35 triệu token V Pro mà không bị chặn, tức là một batch vẫn vừa một ngày nếu không dùng key vào việc khác.
+- **Đã sửa:** bị từ chối 3 phút liền mà mô hình khác vẫn trả lời thì dừng bài với đúng lỗi `RateLimitError`; những lần thử sau biết ngay trong vài giây.
+- **Cách tránh:** ngày chạy batch thì không chạy bộ thử nào bằng key của đội. Gặp dòng "HẾT HẠN MỨC NGÀY" thì bấm Ctrl+C, chờ V Pro mở lại rồi `track2 batch resume`.
+
+### 82. Hết lượt gọi lúc gần xong thì bài không được chạy lại (27/12/2026) · Đã sửa ở bản 1.2.1
+
+- **Chuyện gì:** hai bài của `b0003` bị từ chối sau giây 470, lúc đã có tệp kết quả. Agent kết thúc như bình thường nên `track2 batch resume` giữ nguyên, dù bài có thể còn dở.
+- **Đã sửa:** `RateLimitError` luôn được báo ra ngoài. `resume` chỉ chạy lại bài hỏng vì `RateLimitError`, `ServiceUnavailableError`, `InternalServerError`, `APIConnectionError` hoặc bị ngắt; bài hết giờ thì không.
+
+### 83. Hai bài ghi 1.973 và 2.506 giây (27/12/2026) · Chưa rõ nguyên nhân
+
+- **Chuyện gì:** `d5.don-hang-b2b` s0100 và s0101 của `b0003` quá xa giới hạn 600 giây dù agent tự dừng ở giây 580. Giống mục 69, có thể máy Codespace bị treo. Chưa xem được nhật ký của hai bài này.
+- **Lần sau:** xem mốc thời gian trong `trajectory.json` và `trial.log` của hai bài trước khi kết luận.

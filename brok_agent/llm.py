@@ -24,6 +24,7 @@ class Pace:
 
     def __init__(self):
         self.closed_until = 0.0
+        self.shut: set[str] = set()     # models whose daily quota is used up: a new task then needs one refusal to know, not three
 
     def hit(self) -> None:
         now = time.time()
@@ -195,6 +196,13 @@ class LLM:
                 limited += 1
                 PACE.hit()
                 self.logger.warning("gateway: hết lượt gọi trong phút này, lần %d: %s", limited, str(e)[:300])
+                name = body["model"]
+                if (limited >= 3 or name in PACE.shut) and await self.others_answer(name):
+                    PACE.shut.add(name)
+                    PACE.closed_until = 0.0     # the minute itself is open for the others
+                    self.logger.error("gateway: %s HẾT HẠN MỨC NGÀY (mô hình khác vẫn trả lời). Dừng bài này để không cháy bài; "
+                                      "chờ hạn mức mở lại rồi chạy `track2 batch resume <mã batch>`", name)
+                    raise
                 if limited >= 8 or self.clock.left() < PACE.wait() + 30:
                     raise
                 continue
@@ -219,6 +227,7 @@ class LLM:
                     effort, tool_choice = "off", None
                     continue
                 raise
+            PACE.shut.discard(body["model"])
             reply = self.parse(response, effort, time.monotonic() - started, tools)
             if on_reply:
                 on_reply(reply)
@@ -227,6 +236,19 @@ class LLM:
                 grown, effort, max_tokens = True, "off", 10_000
                 continue
             return reply
+
+    async def others_answer(self, refused: str) -> bool:
+        """True when another model still answers. The limit per minute is shared by all models, so a model that is refused alone
+        has used up its own share of the day, and waiting for the next minute does not help."""
+        for name in dict.fromkeys(self.models.values()):
+            if name == refused:
+                continue
+            try:
+                await self.client.chat.completions.create(model=name, messages=[{"role": "user", "content": "ok"}], max_tokens=1, timeout=10)
+                return True
+            except openai.APIError:
+                continue
+        return False
 
     async def answer(self, messages: list[dict], body: dict, first_word: float) -> Assembled:
         """One answer. Most begin within 9 seconds and a few hang for half a minute, so after a while of silence the same question
