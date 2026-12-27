@@ -185,13 +185,15 @@ W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
 def docx_paragraph(node):
     parts = []
+    # Track changes: text that was deleted or moved away is no longer part of the document.
+    removed = {run for change in node.iter() if change.tag in (f"{W}del", f"{W}moveFrom") for run in change.iter(f"{W}r")}
     for run in node.iter(f"{W}r"):
         text = "".join(t.text or ("\t" if t.tag == f"{W}tab" else "") for t in run if t.tag in (f"{W}t", f"{W}tab", f"{W}delText"))
         style = run.find(f"{W}rPr")
         strike = style is not None and any(
             style.find(f"{W}{n}") is not None and style.find(f"{W}{n}").get(f"{W}val", "1") not in ("0", "false") for n in ("strike", "dstrike"))
         if text:
-            parts.append(f"~~{text}~~" if strike else text)
+            parts.append(f"~~{text}~~" if strike or run in removed else text)
     return "".join(parts)
 
 

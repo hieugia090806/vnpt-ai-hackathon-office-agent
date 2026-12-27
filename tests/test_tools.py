@@ -387,3 +387,10 @@ def test_a_blinking_cursor_does_not_make_another_page(tmp_path):
     for name, box in (("a", "0,0 1,20"), ("b", "0,0 0,0"), ("c", "0,0 200,200")):
         brok.sh(["convert", "-size", "400x300", "xc:white", "-fill", "black", "-draw", f"rectangle {box}", str(tmp_path / f"{name}.png")])
     assert brok.same_picture(tmp_path / "a.png", tmp_path / "b.png") and not brok.same_picture(tmp_path / "a.png", tmp_path / "c.png")
+
+
+def test_deleted_text_in_a_word_file_is_marked():
+    ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    paragraph = brok.ElementTree.fromstring(f'<w:p {ns}><w:r><w:t>Hạn mức </w:t></w:r><w:del><w:r><w:delText>15</w:delText></w:r></w:del>'
+                                            '<w:ins><w:r><w:t>20</w:t></w:r></w:ins></w:p>')
+    assert brok.docx_paragraph(paragraph) == "Hạn mức ~~15~~20"
