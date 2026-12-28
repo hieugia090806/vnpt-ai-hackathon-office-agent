@@ -192,7 +192,7 @@ def remarks(path, most=40, room=2500):
                 kinds[value] = kinds.get(value, 0) + 1
         if 3 <= len(kinds) <= most:
             out.append(f"- {name}: " + " | ".join(f"{v}" + (f" (x{n})" if n > 1 else "") for v, n in kinds.items()))
-    return clip("[Mọi câu khác nhau trong các cột chữ tự do; đọc nghĩa TỪNG câu rồi mới xếp loại]\n" + "\n".join(out), room) if out else ""
+    return clip("[Mọi câu khác nhau trong các cột chữ tự do; đọc nghĩa TỪNG câu và quyết định từng câu theo quy định của đề. Trong script, chép các câu này thành một bảng câu -> quyết định rồi tra bảng, đừng dò từ khóa: câu nói cùng một việc bằng từ khác vẫn thuộc quy định đó]\n" + "\n".join(out), room) if out else ""
 
 
 def read_xlsx_soffice(path):

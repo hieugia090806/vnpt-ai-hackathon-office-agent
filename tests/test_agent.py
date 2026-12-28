@@ -267,3 +267,12 @@ async def test_the_spare_model_may_only_send_what_was_prepared(make_run):
     assert not run.may_finish_up(send) and not run.may_finish_up(ToolCall("2", "finish", {"summary": ""}))
     run.state.held = [{"url": "/x", "method": "POST"}]
     assert run.may_finish_up(send) and not run.may_finish_up(ToolCall("3", "http_request", {"requests": [{"method": "POST", "url": "/x"}]}))
+
+
+async def test_a_rule_that_moves_amounts_between_periods_is_checked_both_ways(make_run):
+    done = answer("", ("finish", {"summary": "doanh số thuần 5"}))
+    run, _ = await make_run(PLAN, answer("", WRITE), done, answer("", ("finish", {"summary": "đã cộng phiếu của tháng trước"})), PASS)
+    run.instruction += "\nPhiếu hoàn lập sau ngày khóa sổ trừ vào tháng chứa ngày lập phiếu."
+    await run.go()
+    asked = [m["content"] for turn in run.talk.turns for m in turn if m["role"] == "user" and "DỒN VÀO" in str(m["content"])]
+    assert run.ended == "xong" and len(asked) == 1 and "sau ngày khóa sổ" in asked[0]

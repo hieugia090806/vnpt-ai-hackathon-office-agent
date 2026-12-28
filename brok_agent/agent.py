@@ -8,6 +8,7 @@ import asyncio
 import functools
 import json
 import os
+import re
 from pathlib import Path
 
 import openai
@@ -37,6 +38,12 @@ STARING = ("\n[{n} bước liền chỉ để soi ảnh. Còn nhiều chỗ cầ
 ENOUGH = ("KHÔNG chạy: đã soi ảnh quá nhiều lần liền. Ghi ngay tệp kết quả hoặc làm bước tiếp theo bằng những gì đã đọc được; chỗ còn nghi thì chọn cách đọc hợp lý nhất.")
 MISCOMPARED = ("[SO SÁNH SAI: bạn viết {wrong}, nhưng tính bằng mã thì không đúng (ngày đọc theo thứ tự ngày, tháng, năm). Xét lại mọi kết luận dựa vào phép so sánh này, "
                "kể cả đối tượng khác cùng kiểu, sửa tệp kết quả nếu đã ghi, rồi mới làm tiếp. Nếu đó chỉ là cách viết tắt và kết luận vẫn đúng thì gọi lại như cũ.]")
+SHIFTS = re.compile(r"[^.;\n]{0,160}(?:(?:lập|tạo|phát sinh|nhận|ghi)[^.;\n]{0,40} sau (?:ngày |khi |hạn )?(?:chốt|khóa|khoá)"
+                    r"|(?:chuyển|tính|trừ|hạch toán|ghi|cộng)(?: nhận)? (?:sang|vào|qua) (?:kỳ|tháng) (?:sau|kế|tiếp|chứa|lập|phát sinh))[^.;\n]{0,160}", re.I)
+BOTH_WAYS = ("Chưa kết thúc: quy ước có điều khoản làm một khoản đổi kỳ (\"{rule}\"). Báo cáo của bạn chưa cho thấy đã tính chiều DỒN VÀO. "
+             "Bằng một script duyệt TOÀN BỘ danh sách khoản đó, không chỉ khoản gắn với đơn hay chứng từ của kỳ được hỏi, rồi in hai danh sách cho từng kỳ có trong câu hỏi: "
+             "(1) khoản của kỳ này bị đẩy sang kỳ khác; (2) khoản của kỳ TRƯỚC, lập sau ngày chốt của kỳ trước, rơi vào kỳ này. Sửa kết quả nếu thiếu chiều nào rồi gọi finish lại.")
+LOOK_ONLY = re.compile(r"không (?:tạo|sửa|thêm|đổi|ghi|thao tác)[^.\n]{0,60}(?:bất cứ|bất kỳ|thứ gì|điều gì)|việc tra cứu", re.I)
 CUT_OFF = ("Câu trả lời vừa rồi quá dài nên bị cắt và không được thực hiện. Đừng liệt kê hay suy đoán dài dòng. "
            "Gọi ngay một công cụ; nếu là script thì viết ngắn, chia thành nhiều bước.")
 
@@ -121,6 +128,7 @@ class Run:
         self.last_images: list[bytes] = []
         self.warned = self.nudged = self.asked_to_act = self.halfway = False
         self.last_call, self.same = None, 0
+        self.asked_both_ways = False
         self.questioned: set[str] = set()      # comparisons already asked about
         self.spares = self.refusals = 0        # steps in a row by the spare model; refusals of V Pro in a row
 
@@ -400,11 +408,16 @@ class Run:
             self.talk.add({"role": "user", "content": f"Chưa kết thúc: {len(self.state.held)} thao tác ghi còn CHƯA LƯU trên phần mềm ({waiting}). "
                            "Nếu đề cần thì gọi http_request với send_held = true rồi đọc lại trạng thái; nếu bạn cố ý bỏ thì gọi finish lại."})
             return False
-        if self.state.kind == "web" and not self.state.ledger and not self.asked_to_act and self.clock.left() > 30:
+        if self.state.kind == "web" and not self.state.ledger and not self.asked_to_act and self.clock.left() > 30 and not LOOK_ONLY.search(self.instruction):
             self.asked_to_act = True
             self.talk.add({"role": "user", "content": "Chưa kết thúc: chưa gửi thao tác ghi nào (POST) lên phần mềm. Báo cáo trong tệp không thay cho thao tác. "
                            "Nếu đề yêu cầu duyệt, từ chối, cập nhật, lập phiếu, trả lời thư... trên phần mềm thì gửi ngay bằng http_request cho từng đối tượng rồi đọc lại trạng thái; "
                            "nếu kết luận đúng là không được làm gì (từ chối mà đề dặn không thao tác) hoặc đề chỉ cần tra cứu thì gọi finish lại, đừng thao tác thêm." + "".join(f"\n- {p}" for p in found.problems)})
+            return False
+        rule = None if self.asked_both_ways or self.clock.elapsed > self.config.soft_deadline else SHIFTS.search(f"{self.instruction}\n{self.plan.text()}\n{self.seen.text}")
+        if rule and not re.search(r"dồn vào|rơi vào|(?:kỳ|tháng) trước", summary, re.I):
+            self.asked_both_ways = True
+            self.talk.add({"role": "user", "content": BOTH_WAYS.format(rule=" ".join(rule.group(0).split()))})
             return False
         can_correct = self.corrections < self.config.max_corrections and self.clock.elapsed < self.config.soft_deadline and not self.warned
         if not issues and can_correct and self.corrections == 0 and self.clock.elapsed < self.config.review_deadline:
