@@ -49,7 +49,10 @@ def _refuse(state: State, code: str) -> ToolResult | None:
 
 
 async def run_command(box: Container, state: State, command: str, timeout_sec: int = 60) -> ToolResult:
-    return _refuse(state, command) or await _run(box, state, f"bash -c {shlex.quote(command)}", timeout_sec)
+    if refused := _refuse(state, command):
+        return refused
+    done = await _run(box, state, f"bash -c {shlex.quote(command)}", timeout_sec)
+    return ToolResult(MONTH_FIRST + done.text, done.ok) if month_first(command) else done
 
 
 MONTH_FIRST = ("[CHÚ Ý: script giữ kỳ dưới dạng cặp (tháng, năm). So sánh hay sắp xếp cặp đó thì sai khi qua năm: (10, 2026) đứng sau (5, 2027). "
