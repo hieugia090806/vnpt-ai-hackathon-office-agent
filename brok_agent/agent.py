@@ -15,6 +15,7 @@ from harbor.agents.base import AgentCapabilities, BaseAgent
 from harbor.agents.terminus_2.terminus_2 import Terminus2
 
 from . import __version__, checker, planner
+from .compare import wrong_comparisons
 from .config import Clock, Config
 from .conversation import Conversation, image_message
 from .llm import LLM, Busy, ContextTooLong, OutOfTime, Reply, parse_arguments
@@ -34,6 +35,8 @@ LOOP = ("\n[ĐANG LẶP: bạn vừa gọi y hệt thao tác này nhiều lần 
 STARING = ("\n[{n} bước liền chỉ để soi ảnh. Còn nhiều chỗ cần đọc thì hỏi gộp trong MỘT lần read_images. Chữ viết tay nhìn trên ảnh NGUYÊN (view_image không crop) thường rõ hơn mảnh cắt. Chỗ nào đã phóng to hai lần mà không rõ hơn thì thôi soi: "
            "chọn cách đọc khớp nhất với phần còn lại của tài liệu (số bằng chữ, tổng, tên thường gặp), hoặc ghi là không đọc được nếu đề dặn vậy, rồi ghi kết quả ngay.]")
 ENOUGH = ("KHÔNG chạy: đã soi ảnh quá nhiều lần liền. Ghi ngay tệp kết quả hoặc làm bước tiếp theo bằng những gì đã đọc được; chỗ còn nghi thì chọn cách đọc hợp lý nhất.")
+MISCOMPARED = ("[SO SÁNH SAI: bạn viết {wrong}, nhưng tính bằng mã thì không đúng (ngày đọc theo thứ tự ngày, tháng, năm). Xét lại mọi kết luận dựa vào phép so sánh này, "
+               "kể cả đối tượng khác cùng kiểu, sửa tệp kết quả nếu đã ghi, rồi mới làm tiếp. Nếu đó chỉ là cách viết tắt và kết luận vẫn đúng thì gọi lại như cũ.]")
 CUT_OFF = ("Câu trả lời vừa rồi quá dài nên bị cắt và không được thực hiện. Đừng liệt kê hay suy đoán dài dòng. "
            "Gọi ngay một công cụ; nếu là script thì viết ngắn, chia thành nhiều bước.")
 
@@ -99,6 +102,10 @@ class BrokAgent(BaseAgent):
 
 SPARE = ("Nghĩ ngắn gọn: dữ kiện nào CÒN THIẾU để quyết định, và lấy nó ở đâu nhanh nhất. Chỉ xem thêm dữ kiện đó, KHÔNG xem lại trang đã đọc, KHÔNG bấm nút ghi nhận. "
          "Gộp mọi thao tác cần thiết (mở, chọn, screenshot, mở tiếp, screenshot) vào MỘT lần gọi công cụ.")
+SPARE_LATE = ("Sắp hết giờ, làm NGAY bằng một lần gọi công cụ, không tìm hiểu thêm: thao tác ghi nào đã được quyết định và đang chờ gửi thì gửi (send_held = true, hoặc requests_file đã có); "
+              "tệp kết quả đề yêu cầu mà chưa có thì ghi từ các quyết định ở trên; cả hai đã xong thì gọi finish.")
+SAME_RESULT = ("Kết quả này GIỐNG HỆT kết quả của một lượt trước, vẫn còn nguyên ở trên, nên không chép lại. Bạn đã có dữ liệu này: ĐỪNG in lại lần nữa. "
+               "Nêu ngắn gọn kết luận rút ra từ nó, rồi làm bước KHÁC tiếp theo để hoàn thành đề (tính, ghi lên phần mềm, ghi tệp kết quả).")
 
 
 class Run:
@@ -114,6 +121,7 @@ class Run:
         self.last_images: list[bytes] = []
         self.warned = self.nudged = self.asked_to_act = self.halfway = False
         self.last_call, self.same = None, 0
+        self.questioned: set[str] = set()      # comparisons already asked about
         self.spares = self.refusals = 0        # steps in a row by the spare model; refusals of V Pro in a row
 
     async def go(self) -> None:
@@ -192,13 +200,17 @@ class Run:
             return False
         self.nudged = False
         summary, images = None, []
+        miscompared = self.miscompared(reply)
         for n, call in enumerate(reply.tool_calls):
             if summary is not None:
                 result = ToolResult("Bỏ qua vì finish đã được gọi trước.", ok=False)
             elif call.name == "finish" and n > 0 and not all_ok:
                 result = ToolResult("Chưa kết thúc: một công cụ gọi cùng lượt bị lỗi. Hãy xử lý rồi gọi finish lại.", ok=False)
+            elif miscompared and self.commits(call):
+                result = ToolResult("KHÔNG chạy. " + miscompared, ok=False)
             else:
                 result = await self.use(call)
+                result.text += f"\n{miscompared}" if miscompared and n == 0 else ""
             if call.name == "gui" and self.going_round(call):
                 result.text += LOOP
             result.text += self.staring(call) if n == 0 else ""
@@ -263,19 +275,29 @@ class Run:
         def keep(reply: Reply) -> None:
             record["step"] = self.log.reply(reply, "spare")
 
+        ask = functools.partial(self.llm.call, [*self.talk.messages(), {"role": "user", "content": SPARE_LATE if self.warned else SPARE}],
+                                role=config.model_spare, tools=self.tools, on_reply=keep, think_only=True)
         try:
             async with asyncio.timeout(wait + 2):
-                reply = await self.llm.call([*self.talk.messages(), {"role": "user", "content": SPARE}], role=config.model_spare,
-                                            effort=config.reasoning_spare, tools=self.tools, max_tokens=4000, on_reply=keep, think_only=True)
+                reply = await ask(effort=config.reasoning_spare, max_tokens=2500)
+                if reply.finish_reason == "length" and self.llm.closed_for("pro") > 4:      # lost in thought: ask for the step alone
+                    reply = await ask(effort="off", max_tokens=2500)
         except (openai.APIError, ContextTooLong, OutOfTime, TimeoutError):
             return None
-        if reply.finish_reason != "length" and reply.tool_calls and all(
-                only_looks(c) or self.warned and c.name in ("write_output", "run_python", "run_command", "finish") for c in reply.tool_calls):
+        if reply.finish_reason != "length" and reply.tool_calls and all(only_looks(c) or self.warned and self.may_finish_up(c) for c in reply.tool_calls):
             return reply, record["step"]
         for call in reply.tool_calls:
             self.log.observe(record["step"], call.id, "Không chạy: bước này để V Pro quyết định.")
         self.spares = config.spare_steps
         return None
+
+    def may_finish_up(self, call) -> bool:
+        """What the spare model may do near the end: write the result file, and send what V Pro had already put together."""
+        if call.name == "http_request":
+            return bool(call.arguments.get("send_held") and self.state.held or call.arguments.get("requests_file"))
+        if call.name == "finish":
+            return not self.state.held and (self.state.kind == "files" or bool(self.state.ledger))
+        return call.name in ("write_output", "run_python", "run_command")
 
     async def summarise(self, prompt: str) -> str:
         reply = await self.llm.call([{"role": "system", "content": "Bạn ghi biên bản công việc chính xác."}, {"role": "user", "content": prompt}],
@@ -284,12 +306,13 @@ class Run:
 
     def warn_when_late(self) -> None:
         used = self.log.prompt_tokens + self.log.completion_tokens
-        late = self.clock.elapsed > self.config.soft_deadline or used > self.config.token_cap(self.state.kind)
+        limit = self.config.soft_deadline if self.state.kind == "files" else self.config.act_deadline
+        late = self.clock.elapsed > limit or used > self.config.token_cap(self.state.kind)
         if late and not self.warned:
-            self.warned = True
+            self.warned = self.state.late = True
             self.state.gate_shown = True        # no time left for a review of the decisions
             act = "" if self.state.kind == "files" else ("Quyết định nào đã chắc mà CHƯA thực hiện trên phần mềm (duyệt, từ chối, lưu, gửi) thì thực hiện ngay, "
-                                                         "làm trước khi ghi báo cáo. ")
+                                                         "làm trước khi ghi báo cáo. Còn thiếu dữ kiện thì chỉ mở đúng trang thiếu, một lần. ")
             self.talk.add({"role": "user", "content": f"SẮP HẾT GIỜ (còn khoảng {int(max(0, self.clock.left()))} giây). Không tìm hiểu thêm. {act}Ghi ngay kết quả tốt nhất "
                            f"đang có vào {', '.join(self.outputs) or 'phần mềm'} rồi gọi finish."})
 
@@ -298,6 +321,22 @@ class Run:
             self.state.stares = 9       # one other step, and pictures are open again for a while
             return ToolResult(ENOUGH, ok=False)
         return await run_tool(call, self.box, self.state, self.llm, self.recorder("read_images"))
+
+    def miscompared(self, reply: Reply) -> str:
+        """V Pro once wrote "28.11 < 31.10", refused two good orders for it and repeated it in the review. Code does not make that mistake.
+        Each comparison is questioned once, so a wrong alarm costs one step at most."""
+        said = [reply.content or ""] + [str(call.arguments.get(key) or "") for call in reply.tool_calls for key in ("reason", "summary", "note")]
+        wrong = [w for w in wrong_comparisons("\n".join(said)) if w not in self.questioned]
+        if not wrong or self.clock.left() < 30:
+            return ""
+        self.questioned.update(wrong)
+        self.state.decide_next = True
+        return MISCOMPARED.format(wrong="; ".join(f'"{w}"' for w in wrong[:5]))
+
+    def commits(self, call) -> bool:
+        """Calls that change the software for good, or end the run."""
+        a = call.arguments
+        return call.name == "finish" or call.name == "gui" and bool(a.get("commits")) or call.name == "http_request" and not only_looks(call)
 
     def staring(self, call) -> str:
         """Steps in a row that only enlarge pictures. One receipt was cut up 45 times for a word that stayed unclear, although the
@@ -332,6 +371,10 @@ class Run:
             result.text = ""
             return (f"Lần gọi này GIỐNG HỆT lần trước và kết quả không đổi (đã {self.same} lần), nên không chép lại. Dữ liệu đã có ở trên. "
                     "KHÔNG gọi lại lần nữa: hãy nêu ngắn gọn điều đã biết, rồi làm bước KHÁC tiếp theo để hoàn thành đề (tính, ghi lên phần mềm, ghi tệp kết quả).")
+        if result.ok and len(result.text) > 300 and not result.images and not result.done and call.name != "gui" and self.talk.holds(result.text):
+            self.state.decide_next = True
+            result.text = ""
+            return SAME_RESULT
         if result.ok:
             self.recent.clear()
             return ""
@@ -356,6 +399,12 @@ class Run:
             waiting = "; ".join(f"{r['url']} {json.dumps(r.get('data') or r.get('json') or {}, ensure_ascii=False)[:150]}" for r in self.state.held[:6])
             self.talk.add({"role": "user", "content": f"Chưa kết thúc: {len(self.state.held)} thao tác ghi còn CHƯA LƯU trên phần mềm ({waiting}). "
                            "Nếu đề cần thì gọi http_request với send_held = true rồi đọc lại trạng thái; nếu bạn cố ý bỏ thì gọi finish lại."})
+            return False
+        if self.state.kind == "web" and not self.state.ledger and not self.asked_to_act and self.clock.left() > 30:
+            self.asked_to_act = True
+            self.talk.add({"role": "user", "content": "Chưa kết thúc: chưa gửi thao tác ghi nào (POST) lên phần mềm. Báo cáo trong tệp không thay cho thao tác. "
+                           "Nếu đề yêu cầu duyệt, từ chối, cập nhật, lập phiếu, trả lời thư... trên phần mềm thì gửi ngay bằng http_request cho từng đối tượng rồi đọc lại trạng thái; "
+                           "nếu kết luận đúng là không được làm gì (từ chối mà đề dặn không thao tác) hoặc đề chỉ cần tra cứu thì gọi finish lại, đừng thao tác thêm." + "".join(f"\n- {p}" for p in found.problems)})
             return False
         can_correct = self.corrections < self.config.max_corrections and self.clock.elapsed < self.config.soft_deadline and not self.warned
         if not issues and can_correct and self.corrections == 0 and self.clock.elapsed < self.config.review_deadline:

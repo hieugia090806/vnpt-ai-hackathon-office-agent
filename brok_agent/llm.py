@@ -29,7 +29,7 @@ class Pace:
 
     def hit(self, model: str) -> None:
         now = time.time()
-        self.closed_until[model] = max(self.closed_until.get(model, 0.0), now - now % 60 + 60 + random.uniform(0.3, 2.0))
+        self.closed_until[model] = max(self.closed_until.get(model, 0.0), now - now % 60 + 60 + random.uniform(0.4, 1.0))
 
     def wait(self, model: str) -> float:
         return max(0.0, self.closed_until.get(model, 0.0) - time.time())
@@ -198,7 +198,7 @@ class LLM:
             if (pause := PACE.wait(body["model"])) > 0:
                 if pause > self.clock.left() - 12:
                     raise OutOfTime
-                await asyncio.sleep(pause + random.uniform(0, 1.5))
+                await asyncio.sleep(pause)
             started = time.monotonic()
             try:
                 response = await self.answer(messages, body, self.config.stall_timeout if failures or pictures else self.config.first_word_timeout)

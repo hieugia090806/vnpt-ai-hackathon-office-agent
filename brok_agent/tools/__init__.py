@@ -70,6 +70,9 @@ CHANGES = {
                               r"|(?<![0-9&>])>{1,2}\s*(?![&\s]|/dev/null)")}
 
 
+OWN_FILE = re.compile(r"open\(\s*[fr]?['\"]/tmp/brok/work/[\w.-]+['\"]\s*,\s*(?:mode=)?['\"][wa]['\"]")
+
+
 def only_looks(call: ToolCall) -> bool:
     """True when a call saves nothing: neither in the business app nor in a file. On a screen it may fill in a form."""
     given = call.arguments
@@ -79,7 +82,11 @@ def only_looks(call: ToolCall) -> bool:
         return True
     if call.name in ("run_python", "run_command"):
         text = " ".join(str(v) for v in given.values())
-        return not CHANGES[call.name].search(text) and not shell.writes_to_site(text)
+        name = call.name
+        if name == "run_command" and re.match(r"\s*(?:cd \S+\s*(?:&&|;|\n)\s*)?python3? (?:-c|-?\s*<<)", text):
+            name = "run_python"         # a script in a command is judged as a script
+        text = OWN_FILE.sub("", text)       # notes in the agent's own folder change nothing
+        return not CHANGES[name].search(text) and not shell.writes_to_site(text)
     if call.name == "http_request":
         asked = given.get("requests")
         asked = [asked] if isinstance(asked, dict) else asked

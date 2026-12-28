@@ -10,10 +10,11 @@ class Config:
     # Seconds since run() started. The kit stops a run at 600 s and does not rerun it.
     wrap_up: float = 270            # file and web tasks: no more second checks of settled numbers
     soft_deadline: float = 450      # tell the model to write its results and finish
+    act_deadline: float = 395       # the same when the work is done in an app: V Pro answers in bursts, about one a minute, and a decision that is not saved by then is lost
     review_deadline: float = 400    # no new review or correction round after this
-    hard_deadline: float = 545      # stop the loop whatever its state
+    hard_deadline: float = 556      # stop the loop whatever its state
     review_timeout: float = 60     # a reviewer that is still thinking after this has mostly lost its way
-    return_by: float = 580          # run() returns by then even if a command is still going
+    return_by: float = 584          # run() returns by then even if a command is still going
     call_timeout: float = 100       # one answer from the gateway
     first_word_timeout: float = 18  # silence before the first attempt at an answer begins; most start within 5 s
     stall_timeout: float = 25       # silence before or inside an answer; the gateway sometimes hangs, then another model is asked

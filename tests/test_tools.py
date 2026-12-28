@@ -102,7 +102,8 @@ async def test_waiting_confirmations_are_sent_with_one_call(box, monkeypatch):
     write = {"requests": [{"method": "POST", "url": "/duyet", "data": {"ma": n}} for n in "AB"], "reason": "Điều 1"}
     first = await use(box, state, "http_request", **write)
     assert "2/2 thao tác CHƯA LƯU" in first.text and not state.sent and len(state.held) == 2
-    await use(box, state, "http_request", send_held=True)
+    # The model often repeats the file of the first form; what counts is the question that is waiting.
+    await use(box, state, "http_request", send_held=True, requests_file="/tmp/brok/work/khong-co.json")
     assert calls[1][0]["data"] == {"ma": "A", "xac_nhan": "1"} and len(state.sent) == 2 and not state.held
 
 
@@ -416,3 +417,53 @@ def test_deleted_text_in_a_word_file_is_marked():
     ("finish", {"summary": "x"}, False)])
 def test_only_looks(name, arguments, looks):
     assert only_looks(ToolCall("1", name, arguments)) is looks
+
+
+def test_records_named_in_the_statement_are_read_with_what_they_name(tmp_path, monkeypatch):
+    menu = "<p>Phần mềm bán hàng An Phát - hệ thống quản trị doanh nghiệp</p><p>Trang chủ của phòng kinh doanh</p>"
+    pages = {"/phieu": "<table><tr><th>Phiếu</th><th>Đơn</th></tr><tr><td><a href='/phieu?id=YC-10'>YC-10</a></td><td>-</td></tr></table>",
+             "/phieu?id=YC-77": "<p>Khách hỏi về đơn DH-501</p>", "/phieu?id=YC-10": "<p>Phiếu cũ, xem <a href='/don?id=DH-100'>DH-100</a></p>",
+             "/don?id=DH-100": "<p>Đơn thường</p>", "/don?id=DH-501": "<p>Đơn của khách hỏi</p>"}
+    fetched = []
+
+    def fetch(url, **_):
+        path = url.removeprefix("http://shop.local")
+        fetched.append(path)
+        return (200 if path in pages else 404), url, "text/html", (menu + pages.get(path, "")).encode()
+
+    monkeypatch.setattr(brok, "SITE", tmp_path / "site")
+    monkeypatch.setattr(brok, "fetch", fetch)
+    text = brok.overview("http://shop.local/phieu", instruction="Xử lý phiếu YC-77")
+    assert "Đơn của khách hỏi" in text and text.index("DH-501]") < text.index("DH-100]")
+    assert text.count("Trang chủ của phòng kinh doanh") <= 1        # the menu once
+    saved = brok.site()
+    assert "Đơn của khách hỏi" in saved["http://shop.local/don?id=DH-501"] and "/don?id=DH-999" not in saved
+    pages["/don?id=DH-999"] = "<p>Đơn mới</p>"
+    assert "Đơn mới" in saved["/don?id=DH-999"] and "/don?id=DH-999" in brok.site()
+
+
+def test_open_records_that_share_the_words_of_the_statement_are_at_hand():
+    view = brok.Overview("http://127.0.0.1:9/", instruction="Duyệt đề nghị đang chờ duyệt của Phòng Kỹ thuật, và phiếu DN-0009")
+    record = lambda id, status, department: {"id": id, "status": status, "department": department, "attachment": f"{id}.pdf"}
+    view.data = {"/api/x": [record("DN-0001", "Đã duyệt", "Phòng Kỹ thuật"), record("DN-0002", "Chờ duyệt", "Phòng Kế toán"),
+                            record("DN-0003", "Chờ duyệt", "Phòng Kỹ thuật"), record("DN-0009", "Đã duyệt", "Phòng Kế toán")]}
+    assert [r["id"] for r in view.at_hand()] == ["DN-0003", "DN-0009"]
+
+
+def test_a_page_number_past_the_end_gives_nothing(monkeypatch):
+    def fetch(url, **_):
+        found = brok.PAGE_NUMBER.search(url)
+        n = min(3, int(found[2]) if found else 1)       # the site answers page 9 with page 3
+        kept = "/kho?ma=A&amp;trang=" if "ma=A" in url else "/kho?trang="
+        return 200, url, "text/html", (f"<table><tr><th>Mã</th></tr><tr><td>H{n}</td></tr></table><a href='{kept}2'>2</a><a href='{kept}3'>3</a>").encode()
+    monkeypatch.setattr(brok, "fetch", fetch)
+    brok.LAST_ROWS.clear()
+    want = [{"Mã": f"H{n}"} for n in (1, 2, 3)]
+    assert [r for n in range(1, 9) for r in brok.rows(f"/kho?trang={n}")] == want
+    assert brok.all_rows("/kho") == brok.all_rows("/kho?ma=A") == want
+
+
+def test_sample_answers_and_short_codes():
+    view = brok.Overview("http://127.0.0.1:9/", instruction='Xử lý đề nghị DN-7001. Ghi ```json\n{"DN-0123": "MA"}``` (vd. DN-0999)')
+    assert view.asked == ["DN-7001"]
+    assert brok.LEGEND.findall("Chú thích TT: CD Chờ duyệtDD Đã duyệtTC Từ chối") == [("CD", "Chờ duyệt"), ("DD", "Đã duyệt"), ("TC", "Từ chối")]

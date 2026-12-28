@@ -118,7 +118,7 @@ async def test_a_screen_task_does_not_end_before_anything_was_pressed(make_run):
 
 
 async def test_the_late_warning_asks_for_pending_actions_first(make_run):
-    run, _ = await make_run(config=Config(soft_deadline=0))
+    run, _ = await make_run(config=Config(act_deadline=0))
     run.state.kind = "web"
     run.talk = Conversation("s", {"role": "user", "content": "đề"}, keep_turns=6, keep_images=2)
     run.warn_when_late()
@@ -248,3 +248,22 @@ async def test_a_refusal_in_the_middle_of_a_minute_hands_the_next_look_over(make
     await run.go()
     assert run.ended == "xong"
     assert [r["model"][-5:] for r in client.requests] == ["v-pro", "v-pro", "flash", "v-pro", "v-pro", "v-pro"]
+
+
+async def test_the_same_result_from_another_script_is_not_repeated(make_run):
+    first = "\n".join(f"dòng {n}: giá trị {n * 7}" for n in range(40))
+    run, _ = await make_run(PLAN, answer("", ("run_python", {"code": f"print({first!r})"})), answer("", ("run_python", {"code": f"x = 1\nprint({first!r})"})),
+                            answer("", WRITE), answer("", ("finish", {"summary": "xong"})), PASS)
+    await run.go()
+    results = [m["content"] for turn in run.talk.turns for m in turn if m["role"] == "tool"]
+    assert sum(first in r for r in results) == 1 and any("GIỐNG HỆT" in r for r in results)
+
+
+async def test_the_spare_model_may_only_send_what_was_prepared(make_run):
+    from brok_agent.llm import ToolCall
+    run, _ = await make_run()
+    run.state.kind = "web"
+    send = ToolCall("1", "http_request", {"send_held": True})
+    assert not run.may_finish_up(send) and not run.may_finish_up(ToolCall("2", "finish", {"summary": ""}))
+    run.state.held = [{"url": "/x", "method": "POST"}]
+    assert run.may_finish_up(send) and not run.may_finish_up(ToolCall("3", "http_request", {"requests": [{"method": "POST", "url": "/x"}]}))

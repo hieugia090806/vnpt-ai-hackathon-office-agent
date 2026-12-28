@@ -29,10 +29,10 @@ def signature(request: dict) -> str:
 
 
 async def http_request(box: Container, state: State, requests=None, grep=None, reason=None, requests_file=None, send_held=False) -> ToolResult:
-    if send_held and not requests and not requests_file:
-        if not state.held:
-            return ToolResult("Không có yêu cầu nào đang được giữ lại.", ok=False)
-        requests, reason = state.held, reason or state.held_reason
+    if send_held and state.held:        # also when the call repeats the first form: sending that again would only bring back the question
+        requests, reason, requests_file = state.held, reason or state.held_reason, None
+    elif send_held and not requests and not requests_file:
+        return ToolResult("Không có yêu cầu nào đang được giữ lại.", ok=False)
     elif requests_file:
         requests = json.loads((await box.get(str(requests_file))).decode("utf-8"))
     if isinstance(requests, str):
@@ -80,6 +80,8 @@ async def http_request(box: Container, state: State, requests=None, grep=None, r
         state.ledger.append(f"{r['method']} {signature(r)} -> {verdict}. Lý do: {reason}")
     if writes:
         state.held, state.held_reason = waiting, reason
+    if waiting and state.late and not send_held:      # everything was reviewed before; there is no time for another round of questions
+        return await http_request(box, state, reason=reason, send_held=True)
     if waiting:
         skipped += (f"CHÚ Ý: {len(waiting)}/{len(writes)} thao tác CHƯA LƯU vì phần mềm hỏi xác nhận. Đọc nội dung xác nhận bên dưới; nếu đúng thì gọi http_request "
                     "với send_held = true để xác nhận tất cả các thao tác này.\n\n")

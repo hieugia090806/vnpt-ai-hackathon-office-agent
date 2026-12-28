@@ -503,8 +503,9 @@ def tables(url):
 def rows(url, fresh=False):
     """For scripts of the model: the table lines of a page as dicts {column title: cell text}, links as their text only.
     Pages read at the start come from the saved copy; fresh=True asks the site again."""
-    path = urllib.parse.urlsplit(url)
-    path = path.path + ("?" + path.query if path.query else "")
+    path = site_key(url)
+    if not fresh and (records := load_json(SITE / "api.json").get(path)) is not None:
+        return [r for r in records if isinstance(r, dict)] if isinstance(records, list) else [records]
     saved = json.loads((SITE / "tables.json").read_text("utf-8")) if not fresh and (SITE / "tables.json").exists() else {}
     out = []
     for table in saved[path] if path in saved else tables(url):
@@ -512,6 +513,30 @@ def rows(url, fresh=False):
         if len(lines) > 1:
             titles = [title or f"cột {n}" for n, title in enumerate(lines[0], 1)]
             out += [dict(zip(titles, line)) for line in lines[1:]]
+    # Many sites answer a number past the end with the last page again; a script that reads on until nothing comes would count it over and over.
+    number = PAGE_NUMBER.search(path)
+    n = int(number[2]) if number else 1
+    base = (path[:number.start()] + path[number.end():]).replace("&", "?", "?" not in path[:number.start()]) if number else path
+    if n > 1 and out and LAST_ROWS.get((base, n - 1)) in (out, "end"):
+        LAST_ROWS[base, n] = "end"
+        return []
+    LAST_ROWS[base, n] = out
+    return out
+
+
+PAGE_NUMBER = re.compile(r"[?&](trang|page|p|pg)=(\d+)")
+LAST_ROWS = {}
+
+
+def all_rows(url, fresh=False):
+    """rows() of a list that runs over several pages, every page once. Filters in the address are kept."""
+    first = rows(url, fresh)
+    links = PAGE_NUMBER.search(html.unescape(" ".join(re.findall(r"href=[\"']?([^\"' >]+)", get(url)))))
+    if not links or PAGE_NUMBER.search(site_key(url)):
+        return first
+    out, n = list(first), 2
+    while n < 500 and (more := rows(f"{url}{'&' if '?' in url else '?'}{links[1]}={n}", fresh)):
+        out, n = out + more, n + 1
     return out
 
 
@@ -523,7 +548,11 @@ STATIC = re.compile(r"\.(css|js|ico|svg|woff2?|map)$", re.I)
 FILE_NAME = re.compile(r"[^\s/\\]+\.(pdf|png|jpe?g|webp|xlsx|csv|xml|docx|txt|json|zip)", re.I)
 
 
-OPEN_ROW = re.compile(r"\b(chờ|chưa|mới|mở|nháp|đang|pending|open|new|draft|waiting)\b", re.I)     # a record someone still has to handle
+OPEN_ROW = re.compile(r"\b(chờ|chưa|mới|mở|nháp|đang|một phần|pending|open|new|draft|waiting)\b", re.I)     # a record someone still has to handle
+CODE = re.compile(r"\b(?=[A-ZĐ0-9-]*\d)[A-ZĐ]{1,12}[A-ZĐ0-9-]{2,}\b")       # a record number such as DH-12345, PGH2601-0042 or GIAMGIA10
+MOST_PAPERS = 40
+EXAMPLE = re.compile(r"```.*?```|(?:vd\.?|ví dụ|e\.g\.)[^\n.;)]*", re.S | re.I)      # record numbers in a sample answer are not records to look up
+LEGEND = re.compile(r"(?<![A-ZĐ])([A-ZĐ]{1,4}) ([A-ZÀ-ỸĐ][a-zà-ỹđ]+(?: [a-zà-ỹđ]+)*)")        # "CD Chờ duyệt": short codes and what they mean
 PAGER = re.compile(r"(?:\s*\[\d+\]\([^)]*\)){3,}")       # the row of links to pages 2, 3, 4...
 
 
@@ -534,7 +563,10 @@ def url_origin(url):
 class Overview:
     """Reads a business web app once (GET only) so that the model does not have to discover it page by page."""
 
-    def __init__(self, start, seconds=30, max_pages=600):
+    def __init__(self, start, seconds=30, max_pages=600, instruction=""):
+        self.asked, self.hot, self.shown = list(dict.fromkeys(CODE.findall(EXAMPLE.sub(" ", instruction)))), [], []
+        self.addresses, self.known = {}, {}
+        self.instruction, self.attachments, self.partly = unicodedata.normalize("NFC", instruction).casefold(), "", False
         self.start, self.end, self.left = absolute(start), time.monotonic() + seconds, max_pages
         self.origin = url_origin(self.start)
         self.pages, self.tables, self.data, self.files, self.posts, self.missed, self.scripts = {}, {}, {}, {}, {}, {}, []
@@ -582,9 +614,7 @@ class Overview:
                         self.keep_file(final, body)
                     continue
                 source = body.decode("utf-8", "replace")
-                view = compact(source)
-                path = url[len(self.origin):] or "/"
-                self.pages[path], self.tables[path] = PAGER.sub(" …", view.text()), view.tables
+                view = self.keep_page(url[len(self.origin):] or "/", source)
                 for form in view.forms:
                     if form["method"] == "POST":
                         shape = re.sub(r"(?<=/)[^/]*\d[^/]*", "{mã}", form["action"] or urllib.parse.urlsplit(url).path)
@@ -602,6 +632,7 @@ class Overview:
                     shape = re.sub(r"(?<=[/=])[^/=&]*\d[^/=&]*", "{mã}", link[len(self.origin):])
                     variants[shape] = variants.get(shape, 0) + 1
                     seen.add(link)
+                    self.learn_address(link)
                     if variants[shape] > 120:       # one long list must not use up the room of all others
                         later.append((0 if OPEN_ROW.search(rows.get(link, "")) else 1, -len(seen), link))
                     else:
@@ -610,8 +641,79 @@ class Overview:
             shape = re.sub(r"(?<=[/=])[^/=&]*\d[^/=&]*", "{mã}", link[len(self.origin):])
             self.missed[shape] = self.missed.get(shape, 0) + 1
 
+    def keep_page(self, path, source):
+        view = compact(source)
+        self.pages[path], self.tables[path] = PAGER.sub(" …", view.text()), view.tables
+        return view
+
+    def learn_address(self, link):
+        """How the page of one kind of record is reached: {"DH": {"/don?id={}": 12}}."""
+        path = link[len(self.origin):]
+        tail = re.search(r"(?<=[/=])([^/=&?]+)$", path)
+        if tail and CODE.fullmatch(code := urllib.parse.unquote(tail.group(1))):
+            self.known[code] = path
+            shapes = self.addresses.setdefault(letters(code), {})
+            shape = path[:tail.start()] + "{}"
+            shapes[shape] = shapes.get(shape, 0) + 1
+
+    def related(self, seconds=8, most=80):
+        """The records that the statement or an open request names, and the records these name in turn. A business app holds
+        thousands of pages, so the first reading often ends before it reaches them."""
+        self.end = max(self.end, time.monotonic() + seconds)
+        self.left = max(self.left, most)
+        wanted, known = list(self.asked), set()
+        if not any(letters(code) in self.addresses for code in wanted):     # no record named: then those still to be handled
+            legends = " ".join(set(line for text in self.pages.values() for line in text.splitlines() if line.startswith(("Chú thích", "Legend"))))
+            short = {code for code, meaning in LEGEND.findall(legends) if OPEN_ROW.search(meaning)}
+            for row in (row for tables in self.tables.values() for table in tables for row in table):
+                still_open = any(len(cell) < 30 and (OPEN_ROW.search(cell) or cell.strip(" ‹›") in short) for cell in row)
+                if len(wanted) < 40 and still_open and (first := CODE.search(" ".join(row))):
+                    wanted.append(first.group())
+        for _ in range(3):
+            paths = []
+            for code in dict.fromkeys(wanted):
+                shapes = self.addresses.get(letters(code)) if re.fullmatch(r"\D+[\d-]+", code) else None
+                if code not in known and (shapes or code in self.known) and len(known) < most:
+                    known.add(code)
+                    path = self.known.get(code) or max(shapes, key=shapes.get).format(urllib.parse.quote(code, safe=""))
+                    if not RISKY.search(path):
+                        paths.append(path)
+            missing = [p for p in paths if p not in self.pages]
+            for path, answer in zip(missing, self.many([self.origin + p for p in missing])):
+                if answer and "html" in answer[2]:
+                    self.keep_page(path, answer[3].decode("utf-8", "replace"))
+            found = [p for p in paths if p in self.pages]
+            if not self.hot and wanted != self.asked:      # of the open ones, first those that share the words of the statement, such as the department
+                found.sort(key=lambda p: -sum(part.strip().casefold() in self.instruction for part in set(re.split(r"[:|·\n]| - ", self.pages[p])) if 3 < len(part.strip()) < 60))
+            self.hot += found
+            wanted = [code for p in paths if p in self.pages for code in CODE.findall(self.pages[p])]
+            if not wanted or time.monotonic() > self.end:
+                break
+
+    def drop_menus(self):
+        """Cut what every page repeats (title of the app, menu), found by comparing one page of each kind. It would otherwise be
+        paid for each time a page is shown."""
+        kinds = {}
+        for path, text in self.pages.items():
+            kinds.setdefault(re.sub(r"(?<=[/=])[^/=&]*\d[^/=&]*", "{mã}", path), text)
+        samples = list(kinds.values())
+        lines, ends = {}, {}
+        for text in samples:
+            for line in set(text.splitlines()[1:]):
+                lines[line] = lines.get(line, 0) + 1
+        firsts = [text.partition("\n")[0] for text in samples]
+        for a, b in zip(firsts, firsts[1:]):
+            end = os.path.commonprefix([a[::-1], b[::-1]])[::-1]
+            ends[end] = ends.get(end, 0) + 1
+        end = max(ends, key=ends.get, default="")
+        self.menu = {"end": end if len(end) >= 40 and len(samples) >= 3 else "",
+                     "lines": [line for line, n in lines.items() if len(samples) >= 3 and n >= 0.8 * len(samples) and line and not line.startswith("<FORM")]}
+        for path in list(self.pages)[1:]:       # the first page keeps them
+            self.pages[path] = without_menu(self.pages[path], self.menu)
+
     def read_api(self):
         """A one-page app: its script names the JSON paths."""
+        self.left = max(self.left, 2500)        # small answers, and the time is limited anyway
         script = "\n".join(a[3].decode("utf-8", "replace") for a in self.many(list(dict.fromkeys(self.scripts))[:5]) if a)
         paths = sorted(set(re.findall(r"[\"'`](/api/[\w/.-]*[\w-])[\"'`?]", script)))
         for path, answer in zip(paths, self.many(paths)):
@@ -634,11 +736,23 @@ class Overview:
             keys = [i.get("id") or i.get("code") for i in items if isinstance(i, dict)] if isinstance(items, list) else []
             if not keys or path + "/${" not in script:
                 continue
-            details = self.many([f"{path}/{urllib.parse.quote(str(k), safe='')}" for k in keys])
-            self.data[path] = [json.loads(d[3]) if d and "json" in d[2] else i for d, i in zip(details, items)]
+            # What the statement names and what is still open comes first: there may be more records than time.
+            order = sorted(range(len(keys)), key=lambda n: (self.urgency(items[n], keys[n]), n))
+            details = self.many([f"{path}/{urllib.parse.quote(str(keys[n]), safe='')}" for n in order])
+            for n, d in zip(order, details):
+                if d and "json" in d[2]:
+                    items[n] = json.loads(d[3])
+            order.sort(key=lambda n: (self.urgency(items[n], keys[n]), -self.mentions(items[n])))       # the details say more
+            self.data[path] = [items[n] for n in order]
         folder = re.search(r"/api/[\w/.-]*(?:attachments|files)/(?=\$\{)", script)
         if folder:
-            names = sorted(set(n for n in strings(self.data) if FILE_NAME.fullmatch(n)))
+            self.attachments = folder.group(0) + "{tên tệp}"
+            # The papers of the records at hand first: a list of a thousand records once used up every request.
+            names = list(dict.fromkeys(n for n in [*strings(self.at_hand()), *strings(self.data)] if FILE_NAME.fullmatch(n)))
+            if len(names) > MOST_PAPERS:
+                names = list(dict.fromkeys(n for n in strings(self.at_hand()) if FILE_NAME.fullmatch(n)))[:MOST_PAPERS] or names[:MOST_PAPERS]
+                self.partly = True
+            self.left = max(self.left, len(names) + 1)
             for name, answer in zip(names, self.many([folder.group(0) + urllib.parse.quote(n) for n in names])):
                 if answer:
                     self.keep_file("/" + urllib.parse.quote(name), answer[3])
@@ -651,7 +765,27 @@ class Overview:
                 fixed = hit.group(2).lstrip().startswith("{")      # a literal body, not the values of a dialog
                 self.posts.setdefault(path, "json: " + (hit.group(2) if fixed else "; ".join(f"{n} ({label})" for n, label in names) or "xem trong script"))
 
+    def at_hand(self):
+        """The records the task is about: those it names, and those still open that share most of its words (the department, the state)."""
+        found = []
+        for items in self.data.values():
+            ranked = [(self.urgency(i, i.get("id") or i.get("code")), self.mentions(i), i) for i in items if isinstance(i, dict)] if isinstance(items, list) else []
+            best = max((m for u, m, _ in ranked if u == 1), default=0)
+            found += [i for u, m, i in ranked if u == 0 or u == 1 and m == best]
+        return found
+
+    def mentions(self, item):
+        values = {v.casefold() for v in item.values() if isinstance(v, str) and 3 < len(v) < 60} if isinstance(item, dict) else ()
+        return sum(v in self.instruction for v in values)
+
+    def urgency(self, item, key=""):
+        if key in self.asked:
+            return 0
+        return 1 if isinstance(item, dict) and any(isinstance(v, str) and len(v) < 30 and OPEN_ROW.search(v) for v in item.values()) else 2
+
     def report(self, budget):
+        self.drop_menus()
+        (SITE / "menu.json").write_text(json.dumps(self.menu, ensure_ascii=False), "utf-8")
         SITE.mkdir(parents=True, exist_ok=True)
         (SITE / "pages.json").write_text(json.dumps(self.pages, ensure_ascii=False, indent=0), "utf-8")
         (SITE / "tables.json").write_text(json.dumps(self.tables, ensure_ascii=False), "utf-8")
@@ -665,8 +799,12 @@ class Overview:
             out.append("CHƯA tải hết, cần thì tự mở tiếp: " + "; ".join(f"{k} còn ít nhất {n} trang" for k, n in self.missed.items()))
         if self.files:
             out.append(f"Tệp đính kèm đã tải về {SITE}/files: {', '.join(sorted(self.files))}")
+        if self.attachments:
+            out.append(f"Tệp đính kèm nêu trong bản ghi mở ở địa chỉ {self.attachments}{'; mới tải tệp của các bản ghi còn chờ xử lý hợp với đề' if self.partly else ''}.")
         if self.posts:
             out.append("Thao tác ghi thấy trên phần mềm (POST đường dẫn | trường):\n" + "\n".join(f"- {k} | {v}" for k, v in sorted(self.posts.items())))
+        if hot := self.hot_pages():
+            out.append(head(hot, int(budget * 0.6)))
         sections = self.page_groups() if not self.data else [
             (f"{k} ({len(v)} bản ghi)" if isinstance(v, list) else k, [json.dumps(i, ensure_ascii=False) for i in (v if isinstance(v, list) else [v])])
             for k, v in self.data.items() if v]
@@ -682,12 +820,29 @@ class Overview:
             out.append(f"--- {title}\n{shown[title]}")
         return "\n".join(out)
 
+    def hot_pages(self):
+        """The records the task is about, in full, each kind of form shown once."""
+        paths, parts, told = [p for p in dict.fromkeys(self.hot) if p in self.pages], [], {}
+        for path in paths:
+            lines = []
+            for line in self.pages[path].splitlines():
+                shape = re.sub(r"\d+", "0", line)
+                fixed = line.startswith("<FORM") or not re.search(r"\d|\||^#|: ", line)      # forms, buttons and legends: once is enough
+                if fixed and shape in told or not line.strip(" |"):
+                    continue
+                if fixed:
+                    told[shape] = path
+                lines.append(line)
+            parts.append(f"[{path}]\n" + "\n".join(lines))
+        self.shown = paths
+        return ["--- Hồ sơ mà đề nêu hoặc còn chờ xử lý, và hồ sơ liên quan mà chúng nhắc tới (đủ nội dung; <FORM> của mỗi loại chỉ ghi một lần)", *parts] if parts else []
+
     def page_groups(self):
         """Pages of one kind together, their common lines once, pages that can still be acted on first."""
         groups, bodies = {}, {}
         for path, text in self.pages.items():
             body = "\n".join(line for line in text.splitlines()[1:] if not line.startswith("<FORM"))
-            if bodies.setdefault(body, path) == path:       # the same page under a second address is left out
+            if path not in self.shown and bodies.setdefault(body, path) == path:       # the same page under a second address is left out
                 groups.setdefault(re.sub(r"(?<=[/=])[^/=&]*\d[^/=&]*", "{mã}", path), []).append((path, text.splitlines()))
         out = []
         for kind, pages in groups.items():
@@ -728,19 +883,87 @@ def strings(value):
         yield value
 
 
+def letters(code):
+    return re.match(r"[A-ZĐ]*", code).group()
+
+
+def without_menu(text, menu):
+    """A page without the lines that every page has."""
+    first, _, rest = text.partition("\n")
+    if menu.get("end") and first.endswith(menu["end"]):
+        first = first[:-len(menu["end"])]
+    drop = set(menu.get("lines") or [])
+    return "\n".join([first, *(line for line in rest.splitlines() if line not in drop)])
+
+
+def load_json(path):
+    try:
+        return json.loads(path.read_text("utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def site_key(url):
+    """The address as the saved pages name it: without the host."""
+    parts = urllib.parse.urlsplit(str(url))
+    return (parts.path or "/") + ("?" + parts.query if parts.query else "")
+
+
+def remember_page(url, view):
+    """A page opened later joins the saved ones, so that scripts find it and find it fresh."""
+    for name, value in (("pages.json", without_menu(view.text(), load_json(SITE / "menu.json"))), ("tables.json", view.tables)):
+        if (SITE / name).exists():
+            saved = load_json(SITE / name)
+            saved[site_key(url)] = value
+            (SITE / name).write_text(json.dumps(saved, ensure_ascii=False, indent=0), "utf-8")
+
+
+class Saved(dict):
+    """The saved pages. A page that was not read yet is opened now, whichever way its address is written."""
+
+    def __missing__(self, url):
+        key = site_key(url)
+        if dict.__contains__(self, key):
+            return dict.__getitem__(self, key)
+        if not str(url).startswith(("/", "http")):
+            raise KeyError(url)
+        status, _, kind, body = fetch(url)
+        if status >= 400:
+            raise KeyError(f"{url}: HTTP {status}")
+        text = body.decode("utf-8", "replace")
+        if "json" in kind:
+            self[key] = json.loads(text)
+        else:
+            view = compact(text)
+            remember_page(url, view)
+            self[key] = without_menu(view.text(), load_json(SITE / "menu.json"))
+        return dict.__getitem__(self, key)
+
+    def __contains__(self, url):
+        return dict.__contains__(self, url) or dict.__contains__(self, site_key(url))
+
+    def get(self, url, default=None):
+        try:
+            return self[url]
+        except Exception:
+            return default
+
+
 def site():
     """For scripts of the model: {path: text} of every page read at the start, or {path: records} for a JSON app."""
-    data = json.loads((SITE / "api.json").read_text("utf-8"))
-    return data or json.loads((SITE / "pages.json").read_text("utf-8"))
+    return Saved(load_json(SITE / "api.json") or load_json(SITE / "pages.json"))
 
 
-def overview(url, budget=16000, seconds=20):
-    site_view = Overview(url, seconds)
+def overview(url, budget=16000, seconds=20, instruction=""):
+    site_view = Overview(url, seconds, instruction=instruction)
     site_view.crawl()
+    site_view.related()
     if len(site_view.pages) <= 2 and site_view.scripts:
         site_view.read_api()
     papers = []
-    for name, path in sorted(site_view.files.items())[:8]:
+    at_hand = "\n".join(site_view.pages[p] for p in site_view.hot if p in site_view.pages)
+    files = sorted(site_view.files.items(), key=lambda f: (at_hand.find(f[0]) if f[0] in at_hand else len(at_hand), f[0]))
+    for name, path in (list(site_view.files.items()) if site_view.data else files)[:8]:
         if Path(path).suffix.lower() in IMAGE_EXT:
             continue
         try:
@@ -768,6 +991,7 @@ def cmd_http(a):
     requests = a["requests"]
     share = max(700, limit // max(1, len(requests)))
     out, results = [], []
+    menu = load_json(SITE / "menu.json")
     for r in requests:
         method = r.get("method", "GET").upper()
         try:
@@ -781,7 +1005,9 @@ def cmd_http(a):
         if "html" in kind or "json" in kind or kind.startswith("text/plain"):
             raw = body.decode("utf-8", "replace")
             parsed = compact(raw) if "html" in kind else None
-            text = parsed.text() if parsed else raw
+            text = without_menu(parsed.text(), menu) if parsed else raw
+            if parsed and method == "GET" and status < 400:
+                remember_page(r["url"], parsed)
             if parsed and method != "GET" and status < 400 and (again := confirmation(parsed, r, final)):
                 results[-1]["confirm"] = again
             if a.get("grep"):
@@ -1252,7 +1478,7 @@ def cmd_look(a):
                 continue
             seen_urls.append(url)
             try:
-                out.append("\n" + overview(url, budget=max(12_000, budget)))
+                out.append("\n" + overview(url, budget=max(12_000, budget), instruction=instruction))
             except Exception as e:
                 out.append(f"\n### Trang {url} -> lỗi {type(e).__name__}: {e}")
     result = {"ok": True, "text": "\n".join(out), "kind": kind, "screen": screen, "images": [], "scans": scanned()}

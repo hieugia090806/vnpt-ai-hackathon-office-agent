@@ -1,6 +1,6 @@
 # Brok Assistant: AI agent xử lý office tasks
 
-**Official Agent version 1.0 (v1.0)** · bản cập nhật 1.3 (28/12/2026)
+**Official Agent version 1.0 (v1.0)** · bản cập nhật 1.4 (28/12/2026)
 
 A bilingual (Vietnamese–English) AI agent that plans, executes and checks office tasks, built for VNPT AI Hackathon 2026, Track 2: The Builder.
 
@@ -46,7 +46,22 @@ python -m pytest
 
 ## Đã thử đến đâu
 
-**Điểm trên cổng nộp bài:** batch `b0001`, bản 1.0, được **80,3**; batch `b0002`, bản 1.1, được **85,5** (8 giờ 50 phút, 36,6 triệu token). Batch `b0003`, bản 1.2, dừng ở bài 78 vì V Pro hết hạn mức ngày, không nộp.
+**Điểm trên cổng nộp bài:** batch `b0001`, bản 1.0, được **80,3**; batch `b0002`, bản 1.1, được **85,5** (8 giờ 50 phút, 36,6 triệu token); batch `b0004`, bản 1.3, được **90,3** (8 giờ 54 phút, 41 triệu token, 9 bài hết giờ). Batch `b0003`, bản 1.2, dừng ở bài 78 vì V Pro hết hạn mức ngày, không nộp.
+
+### Bản 1.4 (28/12/2026)
+
+Sửa theo 9 bài hết giờ và các bài làm sai của `b0004` (mục 88–95 trong `nhat-ky.md`): hồ sơ mà đề nêu hoặc còn chờ xử lý được đọc sẵn đủ kèm tệp đính kèm, thao tác đã quyết định luôn được lưu, không đọc lại trang cũ, phép so sánh ngày và số tiền được tính lại bằng mã.
+
+Bốn bài công khai hết giờ hoặc không lưu được ở `b0004`, chạy lại mỗi bài một lần với các bản đang sửa dở của 1.4:
+
+| Bài công khai | `b0004` | Bản 1.4 |
+| --- | --- | --- |
+| `d6.ap-dung-ma-giam-gia.s0103` | hết giờ | xong, 426 s, cùng kết quả với `b0002` |
+| `d1.dieu-chinh-ton-kho.s0105` | không lưu được phiếu nào | xong, 429 s, cùng kết quả với `b0002` |
+| `d6.cong-tac-phi.s0102` | hết giờ | xong, 521 s, cùng kết quả với `b0002` (trước khi sửa mục 91 cho tệp đính kèm) |
+| `d5.doi-chieu-ba-ben.s0101` | hết giờ | chưa thử được: V Pro hết hạn mức ngày |
+
+Bước đọc sẵn đã chạy riêng trên cả 50 bài có phần mềm, không bài nào lỗi. Chưa chạy trọn batch với bản này.
 
 ### Bản 1.3 (28/12/2026)
 
@@ -153,6 +168,7 @@ vnpt-ai-hackathon-office-agent/
 │   ├── planner.py         xem trước máy làm việc và lập kế hoạch
 │   ├── checker.py         kiểm tra kết quả bằng mã và bằng người đọc thứ hai
 │   ├── conversation.py    lịch sử hội thoại, bỏ ảnh cũ, rút gọn khi dài
+│   ├── compare.py         tính lại bằng mã các phép so sánh ngày, số tiền mà mô hình viết ra
 │   ├── llm.py             gọi gateway VNPT, thử lại, chờ khi hết lượt
 │   ├── trajectory.py      ghi trajectory.json sau mỗi lượt gọi
 │   ├── config.py          trần thời gian, token, chọn mô hình

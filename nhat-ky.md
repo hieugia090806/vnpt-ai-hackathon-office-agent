@@ -500,3 +500,42 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 - **Chuyện gì:** script in ra tổng 515.428.000, phần trừ 3.095.000 nhưng kết quả ghi 513.658.000, vì bỏ qua một phiếu hoàn của đơn tháng trước. Script có in cảnh báo mà agent không để ý. Bước soát lỗi có 60 giây thì dùng gần hết để chờ V Pro sang phút mới, nên không kịp báo.
 - **Đã sửa:** giờ chờ lượt gọi không tính vào 60 giây; người soát phải cộng trừ lại các số trong báo cáo; báo cáo phải viết đủ phép tính và khớp với tệp.
 - **Lần sau:** chạy lại bài mẫu có chấm điểm sau mỗi thay đổi về lượt gọi, không chỉ nhìn bài có "xong" hay không.
+
+### 88. Batch `b0004` (bản 1.3) đạt 90.3 điểm, 9 bài hết giờ (28/12/2026)
+
+- **Kết quả:** 100/100 bài, 91 xong, 9 hết giờ; `b0002` được 85.5, `b0001` được 80.3. Khoảng 40% thời gian là chờ V Pro hết bị từ chối theo phút, nên mỗi lượt gọi thừa đều đắt.
+
+### 89. Thao tác đã quyết định đúng nhưng không được lưu (28/12/2026) · Đã sửa
+
+- **Chuyện gì:** phần mềm hỏi "có chắc không" sau khi gửi. Agent gọi lại với `send_held = true` nhưng kèm cả tệp yêu cầu cũ, nên harness gửi lại từ đầu và lại bị hỏi, lặp tới hết giờ.
+- **Đã sửa:** `send_held` luôn gửi phần đang chờ xác nhận. Khi sắp hết giờ, trang xác nhận được xác nhận ngay trong cùng lần gọi.
+
+### 90. Đọc lại cùng một trang, cùng một kết quả nhiều lần (28/12/2026) · Đã sửa
+
+- **Chuyện gì:** có bài 25–30% lượt gọi chỉ in lại dữ liệu đã có ở trên.
+- **Đã sửa:** kết quả y hệt mà vẫn còn trong hội thoại thì không chép lại, agent được nhắc làm bước tiếp theo.
+
+### 91. Danh sách dài làm mất phần cần đọc sẵn (28/12/2026) · Đã sửa
+
+- **Chuyện gì:** phần mềm có hơn 1.000 hồ sơ. Bước đọc sẵn dùng hết số lượt tải cho hồ sơ cũ nên không tải tệp đính kèm, agent mất hơn 30 lượt đi tìm địa chỉ tệp.
+- **Đã sửa:** hồ sơ mà đề nêu, hồ sơ còn chờ xử lý và hồ sơ liên quan được tải trước và xếp trước, kèm tệp đính kèm của chúng.
+- **Lần sau:** mọi giới hạn (số lượt, thời gian, độ dài) phải chia phần cho việc quan trọng trước, và phải báo rõ phần nào chưa tải.
+
+### 92. V Pro so sánh ngày sai: viết "28.11 < 31.10" (28/12/2026) · Đã sửa
+
+- **Chuyện gì:** agent từ chối hai đơn hợp lệ vì phép so sánh này, rồi nhắc lại nó cả lúc rà soát.
+- **Đã sửa:** `compare.py` tính lại mọi phép so sánh ngày và số tiền mà agent viết ra. Sai thì chặn thao tác ghi một lần và yêu cầu xét lại.
+
+### 93. Ghi chú nói cùng một ý bằng từ khác thì bị xếp sai (28/12/2026) · Đã sửa
+
+- **Chuyện gì:** quy định loại một tình trạng, ghi chú tả đúng tình trạng đó bằng từ khác, agent giữ lại vì không trùng chữ. Lần chạy này sai chỗ này, lần kia sai chỗ khác.
+- **Đã sửa:** lời nhắc nói rõ phải xét theo ý nghĩa, kèm hai câu hỏi để phân xử.
+
+### 94. Số trang vượt quá trang cuối thì phần mềm trả lại trang cuối (28/12/2026) · Đã sửa
+
+- **Chuyện gì:** script lặp "đọc tới khi trống" đếm trang cuối tới 40 lần, agent thấy số liệu lạ nên kiểm đi kiểm lại.
+- **Đã sửa:** `brok.rows` trả về rỗng khi đã qua trang cuối; thêm `brok.all_rows` đọc hết danh sách, mỗi dòng một lần.
+
+### 95. Chữ số viết tay 8 và 5 bị đọc lẫn (28/12/2026) · Chưa sửa
+
+- **Chuyện gì:** cả ba mô hình cùng đọc sai một số chứng từ viết tay ở `b0004`, trong khi `b0002` đọc đúng. Chưa có cách sửa chung nào đã thử là chắc hơn.

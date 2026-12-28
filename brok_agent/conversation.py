@@ -89,6 +89,10 @@ class Conversation:
         found = [n for n, made in enumerate(calls) if len(made) == 1 and same(made[0]["function"]["arguments"])]
         self.turns = [turn for n, turn in enumerate(self.turns) if n not in found[:-1]]
 
+    def holds(self, text: str) -> bool:
+        """True when a tool result with this very text is still there in full."""
+        return any(m["role"] == "tool" and str(m["content"]).startswith(text) for turn in self.turns for m in turn)
+
     def shrink(self, limit: int = 700) -> None:
         """Cheap step: shorten tool results outside the newest turns."""
         for turn in self.turns[:-self.keep_turns]:
