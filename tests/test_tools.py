@@ -467,3 +467,15 @@ def test_sample_answers_and_short_codes():
     view = brok.Overview("http://127.0.0.1:9/", instruction='Xử lý đề nghị DN-7001. Ghi ```json\n{"DN-0123": "MA"}``` (vd. DN-0999)')
     assert view.asked == ["DN-7001"]
     assert brok.LEGEND.findall("Chú thích TT: CD Chờ duyệtDD Đã duyệtTC Từ chối") == [("CD", "Chờ duyệt"), ("DD", "Đã duyệt"), ("TC", "Từ chối")]
+
+
+def test_every_different_remark_is_listed_once(tmp_path):
+    lines = ["Ngày,Người,Ghi chú", *["1/2,Trần Văn An,Đã duyệt chi rồi"] * 30, "2/2,Lê Thị Bình,Chờ khách chuyển tiền", "3/2,Lê Thị Bình,Khách trả lại hàng"]
+    (tmp_path / "so.csv").write_text("\n".join(lines), "utf-8")
+    text = brok.remarks(tmp_path / "so.csv")
+    assert "cột 3: Đã duyệt chi rồi (x30) | Chờ khách chuyển tiền | Khách trả lại hàng" in text and "An" not in text
+
+
+def test_a_body_built_by_the_script_is_shown_with_its_lines():
+    script = "api(`/a/${encode(o.id)}/b`,\n { kho: v.kho, dong: lines.map((l) => ({ ma: l.ma })) });"
+    assert brok.argument(script, script.index("{ kho")) == "{ kho: v.kho, dong: lines.map((l) => ({ ma: l.ma })) }"

@@ -169,6 +169,32 @@ def read_xlsx(path, sheet=None, rows=None, max_rows=120):
     return "\n".join(out)
 
 
+def remarks(path, most=40, room=2500):
+    """Every different sentence in the columns of free text, each once. Rules often hang on what a remark means, and a remark in
+    unusual words that only shows up in row 40 was twice taken for something else."""
+    columns = {}
+    if Path(path).suffix.lower() in SHEET_EXT:
+        import openpyxl
+        for ws in openpyxl.load_workbook(path, data_only=True).worksheets:
+            for row in ws.iter_rows(max_row=5000):
+                for cell in row:
+                    if isinstance(cell.value, str):
+                        columns.setdefault(f"sheet {ws.title!r} cột {cell.column_letter}", []).append(cell.value)
+    elif Path(path).suffix.lower() == ".csv":
+        for row in csv.reader(io.StringIO(decode(Path(path).read_bytes())[0])):
+            for n, value in enumerate(row, 1):
+                columns.setdefault(f"cột {n}", []).append(value)
+    out = []
+    for name, values in columns.items():
+        kinds = {}
+        for value in (" ".join(v.split()) for v in values[1:]):
+            if re.search(r"[^\W\d_]+ [a-zà-ỹđ]+ [a-zà-ỹđ]+", value) and len(value) < 200:      # a phrase, not a name or a code
+                kinds[value] = kinds.get(value, 0) + 1
+        if 3 <= len(kinds) <= most:
+            out.append(f"- {name}: " + " | ".join(f"{v}" + (f" (x{n})" if n > 1 else "") for v, n in kinds.items()))
+    return clip("[Mọi câu khác nhau trong các cột chữ tự do; đọc nghĩa TỪNG câu rồi mới xếp loại]\n" + "\n".join(out), room) if out else ""
+
+
 def read_xlsx_soffice(path):
     folder = unique("csv", Path(path).stem)
     folder.mkdir(parents=True, exist_ok=True)
@@ -757,13 +783,19 @@ class Overview:
                 if answer:
                     self.keep_file("/" + urllib.parse.quote(name), answer[3])
         known = [p for p in self.data]
-        for hit in re.finditer(r"api\([\"'`](/api/[^\"'`]+)[\"'`],\s*([^)]{0,80})\)", script):
+        for hit in re.finditer(r"api\([\"'`](/api/[^\"'`]+)[\"'`],\s*", script):
             path = re.sub(r"\$\{[^}]*(?:\([^)]*\))?\}", "{mã}", hit.group(1))
             if any(path == k or path.startswith(k + "/") for k in known) or path.rsplit("/", 1)[0] in known:
                 before = script[max(0, hit.start() - 700):hit.start()]
                 names = re.findall(r"name: \"(\w+)\", label: \"([^\"]*)\"", before[before.rfind("dialog("):] if "dialog(" in before else "")
-                fixed = hit.group(2).lstrip().startswith("{")      # a literal body, not the values of a dialog
-                self.posts.setdefault(path, "json: " + (hit.group(2) if fixed else "; ".join(f"{n} ({label})" for n, label in names) or "xem trong script"))
+                body = argument(script, hit.end())
+                if body == "{}":
+                    told = body
+                elif names and not body.startswith("{"):       # the values of a dialog
+                    told = "; ".join(f"{n} ({label})" for n, label in names)
+                else:       # put together by the script: its own lines say it best
+                    told = body[:300] + " | đoạn script tạo ra nó: " + " ".join(before[-550:].split())
+                self.posts.setdefault(path, "json: " + told)
 
     def at_hand(self):
         """The records the task is about: those it names, and those still open that share most of its words (the department, the state)."""
@@ -871,6 +903,19 @@ def head(parts, limit):
     if not kept:
         return clip(parts[0], limit, "; đọc đủ trong tệp JSON nêu trên")
     return "\n".join(kept) + f"\n...[còn {len(parts) - len(kept)}/{len(parts)} mục, xem trong tệp JSON nêu trên]"
+
+
+def argument(script, start):
+    """One argument of a call, up to its comma or closing bracket."""
+    depth = 0
+    for n in range(start, min(len(script), start + 1500)):
+        if script[n] in "([{":
+            depth += 1
+        elif depth == 0 and script[n] in ",)":
+            return script[start:n].strip()
+        elif script[n] in ")]}":
+            depth -= 1
+    return script[start:start + 300].strip()
 
 
 def strings(value):
@@ -1463,8 +1508,12 @@ def cmd_look(a):
             text = f"không đọc được: {type(e).__name__}: {e}"
         cap = min(budget, 7000 if path.suffix.lower() in (".pdf", ".txt", ".md", ".docx") else 2200)
         text = clip(text, cap)
+        try:
+            text += "\n" + remarks(path) if budget > 5000 else ""
+        except Exception:       # only a help; the file itself was shown
+            pass
         budget -= len(text)
-        out.append(f"\n### {path}\n{text}")
+        out.append(f"\n### {path}\n{text.rstrip()}")
     if kind == "web":
         seen_urls = []
         for url in list(dict.fromkeys(re.findall(r"https?://[\w.-]+(?::\d+)?[^\s`\"')<>,]*", instruction)))[:3]:

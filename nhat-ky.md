@@ -539,3 +539,23 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 ### 95. Chữ số viết tay 8 và 5 bị đọc lẫn (28/12/2026) · Chưa sửa
 
 - **Chuyện gì:** cả ba mô hình cùng đọc sai một số chứng từ viết tay ở `b0004`, trong khi `b0002` đọc đúng. Chưa có cách sửa chung nào đã thử là chắc hơn.
+
+### 96. Danh sách "thao tác ghi" thiếu địa chỉ khi lệnh viết nhiều dòng (28/12/2026) · Đã sửa
+
+- **Chuyện gì:** bước đọc sẵn dò lệnh gọi trong script bằng một mẫu quá hẹp, nên lệnh có ngoặc lồng nhau hoặc `encodeURIComponent(...)` trong đường dẫn không được liệt kê. Agent mất hơn 20 lượt tự tìm địa chỉ lập phiếu.
+- **Đã sửa:** đếm ngoặc để lấy trọn tham số, và chép kèm đoạn script tạo ra dữ liệu gửi đi.
+
+### 97. Bài web kết thúc mà chưa ghi gì (28/12/2026) · Đã sửa
+
+- **Chuyện gì:** khi chạy thử bằng V Flash, agent báo xong dù chưa bấm lưu lần nào.
+- **Đã sửa:** chưa có thao tác ghi nào thì hỏi lại đúng một lần; nếu kết luận đúng là không làm gì thì agent chỉ cần kết thúc lại.
+
+### 98. Câu ghi chú lạ nằm sâu trong bảng bị bỏ sót khi xếp loại (28/12/2026) · Đã sửa một phần
+
+- **Chuyện gì:** cùng nguyên nhân với mục 93. Script lọc theo từ khóa, câu lạ ở dòng 40 không ai nhìn tới.
+- **Đã sửa:** bước đọc sẵn liệt kê mọi câu khác nhau trong cột chữ tự do, mỗi câu một lần; bước rà soát phải xét từng câu. Mô hình vẫn có thể hiểu sai nghĩa một câu.
+
+### 99. Docker báo "all predefined address pools have been fully subnetted" (28/12/2026) · Đã sửa
+
+- **Chuyện gì:** bài chạy thử bị dừng giữa chừng để lại container và mạng, lâu ngày hết dải địa chỉ, bài mới không khởi động được.
+- **Lần sau:** trước mỗi batch, xóa container đã dừng của mình và chạy `docker network prune -f`.
