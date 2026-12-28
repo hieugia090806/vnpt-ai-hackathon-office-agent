@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 from ..prompts import load
 from .base import Container, State, ToolResult
@@ -26,6 +27,24 @@ MOST, MOST_FROM_FILE = 15, 60
 def signature(request: dict) -> str:
     body = request.get("json") if request.get("json") is not None else request.get("data") or {}
     return f"{request['url']} {json.dumps(body, ensure_ascii=False, sort_keys=True)}"
+
+
+CELL = re.compile(r"\[[^\]]*[\d/-][^\]]*\]")       # a field that belongs to one row of a table, such as SL[KHO-A/BUT-01]
+
+
+def cells(request: dict) -> set[str]:
+    data = request.get("data") or {}
+    return {f"{request['url'].split('?')[0]} {k} = {v}" for k, v in data.items() if CELL.search(str(k)) and str(v).strip()}
+
+
+def filled_twice(writes: list[dict], sent: set[str]) -> list[str]:
+    """Cells of an entry table that would be saved a second time. A table of two pages was once sent as two forms that each held
+    the changes of both pages, and every adjustment was booked twice."""
+    seen, twice = set(sent), []
+    for r in writes:
+        twice += sorted(cells(r) & seen)
+        seen |= cells(r)
+    return twice
 
 
 async def http_request(box: Container, state: State, requests=None, grep=None, reason=None, requests_file=None, send_held=False) -> ToolResult:
@@ -59,6 +78,10 @@ async def http_request(box: Container, state: State, requests=None, grep=None, r
         if repeated:
             requests = [r for r in requests if r["method"] == "GET" or signature(r) not in state.sent]
             skipped = f"Bỏ qua {len(repeated)} thao tác đã gửi thành công trước đó: {repeated[:3]}\n\n"
+        twice = filled_twice([r for r in requests if r["method"] != "GET"], state.sent)
+        if twice and not send_held:
+            return ToolResult(f"Chưa gửi yêu cầu nào: {len(twice)} ô nhập sẽ được lưu hai lần: {'; '.join(twice[:6])}. Mỗi dòng chỉ được điền giá trị trong MỘT yêu cầu "
+                              "(bảng nhiều trang: mỗi trang chỉ gửi các dòng của trang đó). Sửa danh sách yêu cầu rồi gửi lại.", ok=False)
         if state.gate():
             state.held, state.held_reason = requests, reason
             return ToolResult(load("gate"), ok=False)
@@ -75,7 +98,7 @@ async def http_request(box: Container, state: State, requests=None, grep=None, r
             state.ledger.append(f"{r['method']} {signature(r)} -> CHƯA LƯU, mới tới trang xác nhận. Lý do: {reason}")
             continue
         if 200 <= status < 400:
-            state.sent.add(signature(r))
+            state.sent |= {signature(r)} | cells(r)
         verdict = "đã gửi" if 200 <= status < 400 else "KHÔNG RÕ kết quả" if status == 0 else f"bị từ chối, HTTP {status}"
         state.ledger.append(f"{r['method']} {signature(r)} -> {verdict}. Lý do: {reason}")
     if writes:

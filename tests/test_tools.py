@@ -479,3 +479,11 @@ def test_every_different_remark_is_listed_once(tmp_path):
 def test_a_body_built_by_the_script_is_shown_with_its_lines():
     script = "api(`/a/${encode(o.id)}/b`,\n { kho: v.kho, dong: lines.map((l) => ({ ma: l.ma })) });"
     assert brok.argument(script, script.index("{ kho")) == "{ kho: v.kho, dong: lines.map((l) => ({ ma: l.ma })) }"
+
+
+def test_a_cell_of_an_entry_table_is_saved_only_once():
+    from brok_agent.tools.web import cells, filled_twice
+    first = {"url": "/a?x=1", "data": {"SO_BB": "B1", "MOI[SO_BB]": "B1", "SL[K-1/M-2]": "-3", "SL[K-1/M-3]": ""}}
+    second = {"url": "/a", "data": {"MOI[SO_BB]": "B1", "SL[K-1/M-3]": "4"}}
+    assert filled_twice([first, second], set()) == []
+    assert filled_twice([first, first], set()) == filled_twice([first], cells(first)) == ["/a SL[K-1/M-2] = -3"]

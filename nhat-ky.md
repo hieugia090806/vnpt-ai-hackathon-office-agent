@@ -581,3 +581,13 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 
 - **Chuyện gì:** lần đẩy `0628220` sửa mã nhưng không kèm mục nào ở đây. Các mục 100 đến 102 được ghi bù.
 - **Lần sau:** mỗi lần đẩy có sửa lỗi thì thêm mục nhật ký trong cùng lần đó.
+
+### 104. Bảng nhập liệu hai trang bị gửi thành hai lần, phiếu nào cũng lập đôi (29/12/2026) · Đã sửa, chưa chạy batch
+
+- **Chuyện gì:** ở batch `b0005`, agent tách một bảng hai trang thành hai yêu cầu nhưng yêu cầu nào cũng chứa thay đổi của cả hai trang. Phần mềm lưu cả hai nên mọi phiếu bị nhân đôi. Chỗ chặn gửi trùng cũ chỉ so nguyên yêu cầu, không so từng ô.
+- **Đã sửa:** ô nhập gắn với một dòng mà đã có trong yêu cầu khác, hoặc đã lưu rồi, thì không gửi và báo rõ ô nào.
+
+### 105. Batch dừng khi thread nghỉ (29/12/2026) · Đã sửa cách chạy
+
+- **Chuyện gì:** `b0005` chạy ngầm, khoảng 5 phút sau khi thread gửi tin cuối thì máy bị tắt. Mất 30 phút.
+- **Lần sau:** giữ một lệnh chờ chạy liên tục tới khi batch xong. Nếu bị tắt thì bật lại Docker rồi `track2 batch resume`.
