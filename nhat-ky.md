@@ -559,3 +559,25 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 
 - **Chuyện gì:** bài chạy thử bị dừng giữa chừng để lại container và mạng, lâu ngày hết dải địa chỉ, bài mới không khởi động được.
 - **Lần sau:** trước mỗi batch, xóa container đã dừng của mình và chạy `docker network prune -f`.
+
+### 100. Lại quên khoản của tháng trước dồn vào tháng này (28/12/2026) · Đã sửa một phần
+
+- **Chuyện gì:** lỗi của mục 87 và các lần trước quay lại khi chạy thử bằng V Flash: agent bỏ đúng phiếu hoàn bị đẩy sang tháng sau, nhưng quên phiếu của tháng trước rơi vào tháng này. Bài mẫu `d1` còn 0.375.
+- **Đã sửa:** đề hoặc quy ước có điều khoản đổi kỳ mà báo cáo không nhắc tới khoản của kỳ trước thì bị hỏi lại đúng một lần, yêu cầu liệt kê cả hai chiều.
+- **Kết quả thử:** chạy lại thì V Flash đã tính đủ hai chiều, nhưng tự viết sai script tính tổng tiền hàng nên bài vẫn 0.375. Chưa thử bằng V Pro.
+- **Lần sau:** số tổng phải khớp với số chi tiết trong cùng bài. Lần này tổng cả tháng nhỏ hơn tổng mua của một khách mà không ai để ý.
+
+### 101. Bài chỉ tra cứu cũng bị nhắc "chưa ghi gì" (28/12/2026) · Đã sửa
+
+- **Chuyện gì:** lời nhắc thêm ở mục 97 hiện cả ở bài tra cứu, nơi đề cấm tạo hay sửa. Mất gần một phút cho một lượt thừa.
+- **Đã sửa:** đề nói là việc tra cứu, hoặc cấm tạo, sửa bất cứ thứ gì, thì không nhắc.
+
+### 102. Đã liệt kê câu ghi chú mà script vẫn lọc theo từ khóa (28/12/2026) · Đã sửa
+
+- **Chuyện gì:** sau khi sửa mục 98, một câu nói cùng ý bằng từ khác vẫn bị cộng nhầm.
+- **Đã sửa:** yêu cầu script chép từng câu thành bảng "câu, quyết định" rồi tra bảng, không dò từ khóa. Chạy lại một lần bằng V Flash thì đúng.
+
+### 103. Sửa mã mà quên ghi nhật ký (28/12/2026) · Đã bổ sung
+
+- **Chuyện gì:** lần đẩy `0628220` sửa mã nhưng không kèm mục nào ở đây. Các mục 100 đến 102 được ghi bù.
+- **Lần sau:** mỗi lần đẩy có sửa lỗi thì thêm mục nhật ký trong cùng lần đó.
