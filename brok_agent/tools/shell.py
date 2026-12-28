@@ -52,12 +52,24 @@ async def run_command(box: Container, state: State, command: str, timeout_sec: i
     return _refuse(state, command) or await _run(box, state, f"bash -c {shlex.quote(command)}", timeout_sec)
 
 
+MONTH_FIRST = ("[CHÚ Ý: script giữ kỳ dưới dạng cặp (tháng, năm). So sánh hay sắp xếp cặp đó thì sai khi qua năm: (10, 2026) đứng sau (5, 2027). "
+               "Đổi sang (năm, tháng) rồi chạy lại nếu script có so sánh trước/sau.]\n")
+
+
+def month_first(code: str) -> bool:
+    """Months kept as (month, year): such pairs compare wrongly across a new year, and a check written the same way agrees."""
+    month = re.search(r"\(\\d(?:\{1,2\}|\+)\)[^()\n]{0,12}\(\\d\{4\}\)", code)
+    pair = re.search(r"int\(\w+(?:\.group\(1\)|\[1\])\)\s*,\s*int\(\w+(?:\.group\(2\)|\[2\])\)", code)
+    return bool(month and pair and re.search(r">=|<=|sorted\(|\.sort\(", code))
+
+
 async def run_python(box: Container, state: State, code: str, timeout_sec: int = 60) -> ToolResult:
     if refused := _refuse(state, code):
         return refused
     script = f"{HOME}/work/script_{next(box.numbers)}.py"
     await box.put(code, script)
-    return await _run(box, state, f"python3 {script}", timeout_sec)
+    done = await _run(box, state, f"python3 {script}", timeout_sec)
+    return ToolResult(MONTH_FIRST + done.text, done.ok) if month_first(code) else done
 
 
 __all__ = ["RUN_COMMAND", "RUN_PYTHON", "run_command", "run_python", "writes_to_site"]

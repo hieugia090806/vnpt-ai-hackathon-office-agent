@@ -591,3 +591,13 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 
 - **Chuyện gì:** `b0005` chạy ngầm, khoảng 5 phút sau khi thread gửi tin cuối thì máy bị tắt. Mất 30 phút.
 - **Lần sau:** giữ một lệnh chờ chạy liên tục tới khi batch xong. Nếu bị tắt thì bật lại Docker rồi `track2 batch resume`.
+
+### 106. So sánh kỳ dạng (tháng, năm) nên sai khi qua năm mới (29/12/2026) · Đã sửa, chưa chạy batch
+
+- **Chuyện gì:** ở `b0005`, script coi tháng 10/2026 đứng sau tháng 5/2027 vì so cặp (tháng, năm). Script kiểm tra viết cùng cách nên cũng báo đúng.
+- **Đã sửa:** script giữ kỳ theo dạng đó mà có so sánh thì kết quả kèm cảnh báo đổi sang (năm, tháng).
+
+### 107. Bấm "Duyệt" khi đang chọn nhầm dòng cùng tên (29/12/2026) · Đã sửa một phần
+
+- **Chuyện gì:** hai đơn của cùng một người nằm sát nhau. Agent bấm chọn dòng và bấm duyệt trong một lần gọi, dòng được chọn lại là dòng dưới, phần mềm không cho sửa lại.
+- **Đã sửa:** lời nhắc yêu cầu nhìn thấy đúng dòng được tô rồi mới bấm nút ghi khi có dòng trùng tên.

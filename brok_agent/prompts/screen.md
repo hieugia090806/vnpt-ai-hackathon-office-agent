@@ -4,6 +4,7 @@ Bài này làm qua màn hình; dùng công cụ gui. Tọa độ point theo than
   + Xem nhiều đối tượng: một lần gọi gồm goto (hoặc click) đối tượng 1, screenshot, đối tượng 2, screenshot, đối tượng 3, screenshot (tối đa 4 ảnh).
   + Xử lý một đối tượng: một lần gọi gồm chọn quyết định, điền mã lý do, bấm lưu, screenshot. Hộp chọn của trình duyệt: bấm vào hộp, gõ chữ đầu của mục cần chọn, rồi enter. Hộp chọn của phần mềm khác, hoặc nhiều mục cùng chữ đầu: bấm mũi tên mở danh sách, chụp, rồi bấm đúng mục.
   + Đối tượng ĐẦU TIÊN: chọn dòng và chọn mã lý do trong một lần gọi KHÔNG bấm nút ghi, chụp lại cho chắc đúng dòng, đúng mã, rồi mới bấm nút ghi. Đã biết chắc vị trí các ô thì các đối tượng sau gộp hết vào một lần gọi có commits.
+  + Bảng có hai dòng cùng tên: trước khi bấm nút ghi phải thấy trên ảnh đúng dòng đang được tô (so cả ngày, số), không bấm dòng rồi bấm ghi trong cùng một lần gọi.
   + Bảng hay ảnh bị khuất bên phải: kéo thanh cuộn ngang (drag) hoặc kéo mép cột; vẫn khuất thì phóng to cửa sổ (double_click thanh tiêu đề). Đừng cuộn từng chút.
   + Đọc quy chế PDF trong trình duyệt: MỘT lần gọi gồm click liên kết, wait 2, read_page tại [600, 600]. Không dùng ctrl và dấu trừ từng nấc để đọc PDF.
   + Quy chế đã đọc và ghi vào note rồi thì không mở lại.

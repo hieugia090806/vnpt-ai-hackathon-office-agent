@@ -487,3 +487,10 @@ def test_a_cell_of_an_entry_table_is_saved_only_once():
     second = {"url": "/a", "data": {"MOI[SO_BB]": "B1", "SL[K-1/M-3]": "4"}}
     assert filled_twice([first, second], set()) == []
     assert filled_twice([first, first], set()) == filled_twice([first], cells(first)) == ["/a SL[K-1/M-2] = -3"]
+
+
+def test_months_kept_as_month_and_year_are_named():
+    from brok_agent.tools.shell import month_first
+    code = 'm = re.search(r"(\\d{1,2})\\s*/\\s*(\\d{4})", t)\nky = ({})\nprint(ky >= bat_dau)'
+    assert month_first(code.replace("{})", "int(m.group(1)), int(m.group(2)))"))
+    assert not month_first(code.replace("{})", "int(m.group(2)), int(m.group(1)))"))
