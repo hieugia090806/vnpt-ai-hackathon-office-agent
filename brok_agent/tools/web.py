@@ -47,6 +47,23 @@ def filled_twice(writes: list[dict], sent: set[str]) -> list[str]:
     return twice
 
 
+CLOSES = re.compile(r"clos|đóng|\bdong\b|\bTT\b|status|trang_?thai|resolve", re.I)
+
+
+def kind_of(sent: str) -> str:
+    """What sort of record a write goes to: its path without identifiers, and the screen it names."""
+    path, _, body = sent.partition(" ")
+    path = "/".join(p for p in path.split("?")[0].split("/") if not re.search(r"\d", p) or ":" in p)
+    screen = re.search(r'"m": "([^"]+)"', body)
+    return f"{path} {screen.group(1) if screen else ''}"
+
+
+def closes_unasked(writes: list[dict], sent: set[str]) -> list[str]:
+    """Status changes on another sort of record than the ones already written: tidying up that nobody asked for."""
+    known = {kind_of(s) for s in sent}
+    return [s for s in map(signature, writes) if sent and kind_of(s) not in known and CLOSES.search(s)]
+
+
 async def http_request(box: Container, state: State, requests=None, grep=None, reason=None, requests_file=None, send_held=False) -> ToolResult:
     if send_held and state.held:        # also when the call repeats the first form: sending that again would only bring back the question
         requests, reason, requests_file = state.held, reason or state.held_reason, None
@@ -82,6 +99,12 @@ async def http_request(box: Container, state: State, requests=None, grep=None, r
         if twice and not send_held:
             return ToolResult(f"Chưa gửi yêu cầu nào: {len(twice)} ô nhập sẽ được lưu hai lần: {'; '.join(twice[:6])}. Mỗi dòng chỉ được điền giá trị trong MỘT yêu cầu "
                               "(bảng nhiều trang: mỗi trang chỉ gửi các dòng của trang đó). Sửa danh sách yêu cầu rồi gửi lại.", ok=False)
+        extra = closes_unasked([r for r in requests if r["method"] != "GET"], state.sent) if state.only_asked and not send_held else []
+        if extra:
+            state.only_asked = False        # asked once
+            state.held, state.held_reason = requests, reason
+            return ToolResult(f"CHƯA GỬI. Đề dặn không thực hiện thao tác nào khác, mà thao tác này đổi trạng thái một loại hồ sơ đề không nhắc tới: {extra[:3]}. "
+                              "Đóng phiếu yêu cầu cho gọn cũng là việc thừa và làm sai bài. Chỉ gửi (send_held = true) nếu chép ra được câu trong đề hoặc quy chế bảo làm đúng việc này; không có thì bỏ qua.", ok=False)
         if state.gate():
             state.held, state.held_reason = requests, reason
             return ToolResult(load("gate"), ok=False)

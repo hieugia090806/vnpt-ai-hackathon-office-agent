@@ -606,3 +606,23 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 
 - **Chuyện gì:** bấm Gửi xong thì nút đổi thành "Đã lưu" và trang dài ra. Agent bấm lại, công cụ báo "nút đã đổi chỗ, nhắm lại", nên agent điền lại form và gửi bản thứ hai.
 - **Đã sửa:** câu báo đó giờ nói rõ thư có thể đã được gửi, phải mở danh sách đã gửi để kiểm trước.
+
+### 109. Làm theo thư đặt hàng cũ dù thư sau xin hoãn (29/12/2026) · Đã sửa lời nhắc
+
+- **Chuyện gì:** ở `b0005`, agent tạo đơn theo thư đầu của một khách, trong khi thư sau của chính khách đó nói chưa chốt. Hai batch trước làm đúng.
+- **Đã sửa:** lời nhắc chung và bước rà trước khi ghi đều hỏi: người này có thư sau xin hoãn, hủy, đổi không. Vẫn trả lời vào thư mới nhất.
+
+### 110. Cách đếm ngày chỉ áp cho hạn đứng gần nhất (29/12/2026) · Đã sửa lời nhắc
+
+- **Chuyện gì:** quy định nêu hạn chung, rồi hạn riêng cho một nhóm, rồi mới nói cách đếm ngày. `b0005` chỉ đếm ngày làm việc cho nhóm riêng nên coi một yêu cầu là quá hạn. Hai batch trước đếm cho cả hai hạn.
+- **Đã sửa:** cách đếm nêu ở cuối câu áp dụng cho mọi hạn trong câu. Kết luận không điền vừa mẫu kết quả thì đọc lại điều khoản.
+
+### 111. Tự điền ô ghi chú không ai yêu cầu (29/12/2026) · Đã sửa lời nhắc
+
+- **Chuyện gì:** agent ghi lời giải thích vào ô ghi chú khi duyệt đơn, có batch ghi có batch không. Chưa rõ có bị trừ điểm không.
+- **Đã sửa:** ô không bắt buộc thì để trống, trừ khi đề hoặc quy chế bảo ghi.
+
+### 112. Tự đóng phiếu yêu cầu dù đề cấm làm việc khác (29/12/2026) · Đã sửa
+
+- **Chuyện gì:** khi thử bản đang sửa, agent hoàn tiền đúng rồi tự đổi phiếu yêu cầu sang "Đã đóng". Đề không giao việc đó và dặn không làm thao tác nào khác. Kế hoạch đã tự thêm việc này.
+- **Đã sửa:** kế hoạch chỉ gồm việc có trong đề hoặc quy chế. Đề dặn như vậy mà agent đổi trạng thái một loại hồ sơ khác thì bị hỏi lại một lần trước khi gửi.

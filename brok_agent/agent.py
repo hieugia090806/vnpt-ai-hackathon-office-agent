@@ -44,6 +44,7 @@ BOTH_WAYS = ("Chưa kết thúc: quy ước có điều khoản làm một kho�
              "Bằng một script duyệt TOÀN BỘ danh sách khoản đó, không chỉ khoản gắn với đơn hay chứng từ của kỳ được hỏi, rồi in hai danh sách cho từng kỳ có trong câu hỏi: "
              "(1) khoản của kỳ này bị đẩy sang kỳ khác; (2) khoản của kỳ TRƯỚC, lập sau ngày chốt của kỳ trước, rơi vào kỳ này. Sửa kết quả nếu thiếu chiều nào rồi gọi finish lại.")
 LOOK_ONLY = re.compile(r"không (?:tạo|sửa|thêm|đổi|ghi|thao tác)[^.\n]{0,60}(?:bất cứ|bất kỳ|thứ gì|điều gì)|việc tra cứu", re.I)
+NOTHING_ELSE = re.compile(r"không (?:thực hiện|làm) (?:bất kỳ )?(?:thao tác|việc)(?: nào)? khác|no other (?:action|change)", re.I)
 CUT_OFF = ("Câu trả lời vừa rồi quá dài nên bị cắt và không được thực hiện. Đừng liệt kê hay suy đoán dài dòng. "
            "Gọi ngay một công cụ; nếu là script thì viết ngắn, chia thành nhiều bước.")
 
@@ -120,7 +121,7 @@ class Run:
 
     def __init__(self, instruction: str, box: Container, llm: LLM, config: Config, clock: Clock, log: Trajectory, logger):
         self.instruction, self.box, self.llm, self.config, self.clock, self.log, self.logger = instruction, box, llm, config, clock, log, logger
-        self.state = State(config)
+        self.state = State(config, only_asked=bool(NOTHING_ELSE.search(instruction)) and not re.search(r"(?<!hợp )(?<!hội )\bđóng\b|\bclos", instruction, re.I))
         self.ended = "chưa xong"
         self.outputs: list[str] = []
         self.corrections = 0

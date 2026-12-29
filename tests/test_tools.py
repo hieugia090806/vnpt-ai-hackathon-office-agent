@@ -6,6 +6,7 @@ import zipfile
 import pytest
 
 from brok_agent import checker
+from brok_agent.agent import Run
 from brok_agent.config import Config
 from brok_agent.container import brok
 from brok_agent.conversation import Conversation, image_message, size
@@ -105,6 +106,30 @@ async def test_waiting_confirmations_are_sent_with_one_call(box, monkeypatch):
     # The model often repeats the file of the first form; what counts is the question that is waiting.
     await use(box, state, "http_request", send_held=True, requests_file="/tmp/brok/work/khong-co.json")
     assert calls[1][0]["data"] == {"ma": "A", "xac_nhan": "1"} and len(state.sent) == 2 and not state.held
+
+
+async def test_closing_a_ticket_nobody_asked_for_is_questioned_once(box, monkeypatch):
+    sent = []
+
+    async def helper(command, arguments, timeout=60):
+        sent.extend(arguments["requests"])
+        return {"ok": True, "text": "xong", "results": [{"status": 200}] * len(arguments["requests"])}
+
+    monkeypatch.setattr(box, "helper", helper)
+    state = State(Config(), kind="web", gate_shown=True, only_asked=True)
+    refund = {"method": "POST", "url": "http://a/erp", "data": {"m": "tra-hang", "MOI[TIEN]": "1"}}
+    close = {"method": "POST", "url": "http://a/erp", "data": {"m": "ho-tro", "TT[YC-1]": "DO"}}
+    assert (await use(box, state, "http_request", requests=[refund], reason="Điều 1")).ok
+    held = await use(box, state, "http_request", requests=[close], reason="xong việc")
+    assert not held.ok and len(sent) == 1
+    assert (await use(box, state, "http_request", send_held=True)).ok and len(sent) == 2       # the model may insist
+
+
+def test_only_a_task_that_forbids_other_actions_is_watched():
+    def watched(text):
+        return Run(text, None, None, Config(), None, None, None).state.only_asked
+    assert watched("Lập phiếu. Không thực hiện thao tác nào khác. Theo hợp đồng.")
+    assert not watched("Có thể đóng yêu cầu đã xử lý. Không thực hiện thao tác nào khác.") and not watched("Lập phiếu.")
 
 
 async def test_writes_stay_inside_the_output_folder(box):

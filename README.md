@@ -1,6 +1,6 @@
 # Brok Assistant: AI agent xử lý office tasks
 
-**Official Agent version 1.0 (v1.0)** · bản cập nhật 1.4 (28/12/2026)
+**Official Agent version 1.0 (v1.0)** · bản cập nhật 1.5 (29/12/2026)
 
 A bilingual (Vietnamese–English) AI agent that plans, executes and checks office tasks, built for VNPT AI Hackathon 2026, Track 2: The Builder.
 
@@ -46,7 +46,24 @@ python -m pytest
 
 ## Đã thử đến đâu
 
-**Điểm trên cổng nộp bài:** batch `b0001`, bản 1.0, được **80,3**; batch `b0002`, bản 1.1, được **85,5** (8 giờ 50 phút, 36,6 triệu token); batch `b0004`, bản 1.3, được **90,3** (8 giờ 54 phút, 41 triệu token, 9 bài hết giờ). Batch `b0003`, bản 1.2, dừng ở bài 78 vì V Pro hết hạn mức ngày, không nộp.
+**Điểm trên cổng nộp bài:** batch `b0001`, bản 1.0, được **80,3**; batch `b0002`, bản 1.1, được **85,5** (8 giờ 50 phút, 36,6 triệu token); batch `b0004`, bản 1.3, được **90,3** (8 giờ 54 phút, 41 triệu token, 9 bài hết giờ); batch `b0005`, bản 1.4, được **92,9** (8 giờ 20 phút, 3 bài hết giờ). Batch `b0003`, bản 1.2, dừng ở bài 78 vì V Pro hết hạn mức ngày, không nộp.
+
+### Bản 1.5 (29/12/2026)
+
+Sửa theo các bài làm sai của `b0005` (mục 104–112 trong `nhat-ky.md`): không lưu một ô nhập hai lần, không gửi một thư hai lần, so sánh kỳ đúng khi qua năm mới, nhìn đúng dòng trước khi bấm duyệt, thư sau xin hoãn thì không làm theo thư trước, cách đếm ngày áp cho mọi hạn trong câu, không tự đóng phiếu yêu cầu khi đề không giao.
+
+Sáu bài công khai bị nghi sai ở `b0005`, chạy lại mỗi bài một lần bằng V Pro. Bài công khai không có chấm điểm ở máy đội, nên chỉ so kết quả với `b0002` và `b0004` hoặc tự đọc quy chế:
+
+| Bài công khai | `b0005` | Bản đang sửa của 1.5 |
+| --- | --- | --- |
+| `d1.dieu-chinh-ton-kho.s0106` | lập phiếu hai lần | mỗi mã một phiếu, 322 s |
+| `d2.max-theo-nhom.s0100` | so sai kỳ | giống `b0002`, `b0004`, 360 s |
+| `d2.duyet-don-nghi-phep.s0100` | duyệt nhầm dòng | đúng dòng, 374 s |
+| `d5.chon-nha-cung-cap.s0103` | gửi thư hai lần | một thư, 419 s |
+| `d5.don-hang-b2b.s0100` | tạo thừa một đơn | không còn đơn thừa, 268 s |
+| `d6.hoan-tien.s0106` | coi là quá hạn | hoàn đúng món, nhưng tự đóng phiếu yêu cầu; đã sửa ở mục 112 |
+
+Chưa chạy trọn batch với bản này.
 
 ### Bản 1.4 (28/12/2026)
 
@@ -61,7 +78,7 @@ Bốn bài công khai hết giờ hoặc không lưu được ở `b0004`, chạ
 | `d6.cong-tac-phi.s0102` | hết giờ | xong, 521 s, cùng kết quả với `b0002` (trước khi sửa mục 91 cho tệp đính kèm) |
 | `d5.doi-chieu-ba-ben.s0101` | hết giờ | chưa thử được: V Pro hết hạn mức ngày |
 
-Bước đọc sẵn đã chạy riêng trên cả 50 bài có phần mềm, không bài nào lỗi. Chưa chạy trọn batch với bản này.
+Bước đọc sẵn đã chạy riêng trên cả 50 bài có phần mềm, không bài nào lỗi.
 
 ### Bản 1.3 (28/12/2026)
 

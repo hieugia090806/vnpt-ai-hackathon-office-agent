@@ -84,6 +84,7 @@ class State:
     decide_next: bool = False       # the next model call should reason carefully
     ledger: list[str] = field(default_factory=list)
     sent: set[str] = field(default_factory=set)
+    only_asked: bool = False        # the task forbids any other action and does not speak of closing anything
     held: list[dict] = field(default_factory=list)      # the writes stopped by the gate, so that they need not be written again
     held_reason: str = ""
     facts: list[str] = field(default_factory=list)
