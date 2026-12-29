@@ -1,6 +1,6 @@
 # Brok Assistant: AI agent xử lý office tasks
 
-**Official Agent version 1.0 (v1.0)** · bản cập nhật 1.5 (29/12/2026)
+**Official Agent version 1.0 (v1.0)** · bản cập nhật 1.6 (29/12/2026)
 
 A bilingual (Vietnamese–English) AI agent that plans, executes and checks office tasks, built for VNPT AI Hackathon 2026, Track 2: The Builder.
 
@@ -47,6 +47,22 @@ python -m pytest
 ## Đã thử đến đâu
 
 **Điểm trên cổng nộp bài:** batch `b0001`, bản 1.0, được **80,3**; batch `b0002`, bản 1.1, được **85,5** (8 giờ 50 phút, 36,6 triệu token); batch `b0004`, bản 1.3, được **90,3** (8 giờ 54 phút, 41 triệu token, 9 bài hết giờ); batch `b0005`, bản 1.4, được **92,9** (8 giờ 20 phút, 3 bài hết giờ). Batch `b0003`, bản 1.2, dừng ở bài 78 vì V Pro hết hạn mức ngày, không nộp.
+
+### Bản 1.6 (29/12/2026)
+
+Đọc lại cả 100 bài của `b0005` theo đề và quy chế thì thấy thêm hai bài sai và một lỗi mới có ở bản 1.5 (mục 115–118 trong `nhat-ky.md`): mỗi thư chỉ thuộc một loại và chỉ làm việc đề nêu cho loại đó; ô trong bảng đi kèm tên cột; số phiếu và họ tên viết tay được tự cắt, phóng to và đọc lại.
+
+Chạy lại bằng V Pro, bản cuối của từng phần sửa, so với kết quả tự soát (bài công khai không có chấm điểm ở máy đội):
+
+| Bài công khai | `b0005` | Bản 1.6 |
+| --- | --- | --- |
+| `d3.ra-soat-du-lieu-ca-nhan.s0100` | sai 3 trên 46 tệp | cả 3 tệp đúng |
+| `d4.hoa-don-viet-tay.s0100` | sai số phiếu | đúng 1 lần với bản cuối; các cách sửa trước đó còn sai |
+| `d4.hoa-don-viet-tay.s0102`, `s0104` | đúng | đúng |
+| `d5.don-hang-b2b.s0100`, `s0101` | `s0100` tạo thừa đơn | đúng đơn, không gửi thư thừa |
+| `d5.tra-cuu-bao-hanh.s0103`, `d6.hoan-tien.s0101` | đúng | giống `b0005` |
+
+Chưa chạy trọn batch với bản này.
 
 ### Bản 1.5 (29/12/2026)
 

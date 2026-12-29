@@ -316,6 +316,28 @@ def read(path, **kw):
     return read_any(path, **kw)
 
 
+def cells(path):
+    """For scripts of the model: every filled cell of a CSV or Excel file as (sheet, line, name of its column, value)."""
+    if str(path).lower().endswith((".xlsx", ".xlsm")):
+        import openpyxl
+        sheets = [(ws.title, [["" if v is None else str(v) for v in row] for row in ws.iter_rows(values_only=True)])
+                  for ws in openpyxl.load_workbook(path, data_only=True).worksheets]
+    else:
+        text = decode(Path(path).read_bytes())[0]
+        first = text.split("\n", 1)[0]
+        sheets = [("", list(csv.reader(text.splitlines(), delimiter=max(",;\t|", key=first.count))))]
+    out = []
+    for title, lines in sheets:
+        lines = [(n, [v.strip() for v in line]) for n, line in enumerate(lines, 1)]
+        most = max((sum(map(bool, line)) for _, line in lines), default=0)
+        # the names of the columns stand in the first line that is about as full as the fullest one; titles above it are shorter
+        head = next((i for i, (_, line) in enumerate(lines) if sum(map(bool, line)) * 2 > most), 0)
+        names = lines[head][1] if lines else []
+        out += [(title, n, names[c] if i > head and c < len(names) else "", v)
+                for i, (n, line) in enumerate(lines) for c, v in enumerate(line) if v and i != head]
+    return out
+
+
 def cmd_read(a):
     limit = int(a.get("max_chars") or 9000)
     out = []
@@ -1114,7 +1136,7 @@ def cmd_image(a):
                 w, h = max(8, int((x2 - x1) / 1000 * width)), max(8, int((y2 - y1) / 1000 * height))
                 args += ["-crop", f"{w}x{h}+{int(x1 / 1000 * width)}+{int(y1 / 1000 * height)}", "+repage"]
                 if max(w, h) < side:
-                    args += ["-resize", f"{min(300, int(side / max(w, h) * 100))}%"]
+                    args += ["-resize", f"{min(600, int(side / max(w, h) * 100))}%"]
             elif max(width, height) < 1200:     # small handwriting is read more surely when the picture is larger
                 args += ["-resize", "160%"]
             args += ["-resize", f"{side}x{side}>", "-background", "white", "-flatten", "-quality", "90"]

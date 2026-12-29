@@ -5,6 +5,7 @@ import asyncio
 import io
 import json
 import re
+import unicodedata
 import zipfile
 from collections import Counter
 from pathlib import Path
@@ -26,7 +27,19 @@ READ_IMAGES = {"name": "read_images", "description": "Đọc chữ và số trê
                    "paths": {"type": "array", "items": {"type": "string"}, "description": "tối đa 36 ảnh; đưa hết mọi ảnh cần đọc vào một lần gọi"},
                    "question": {"type": "string", "description": "cần đọc những trường nào; hỏi cả dấu, chữ ký, dấu tích, chỗ mờ nếu liên quan"},
                    "rotate": ROTATE}}}
+DOUBT = ("[Hai lần đọc lệch nhau một chữ số: {pairs}. Bản chép ở đầu bài có ghi số nào đã được phóng to và đọc lại ba lần thì lấy số đó. Chưa có thì chọn số hợp với phần còn lại: "
+         "số phiếu tăng dần theo ngày, tổng khớp các dòng, số bằng chữ. Hỏi lại câu \"A hay B\" không giúp gì vì mô hình hay ngả theo số nêu trước.]")
 MAX_PAGES = 150
+FULL_NAME = re.compile(r"[^\W\d_a-z][^\W\d_]*(?: [^\W\d_a-z][^\W\d_]*){1,5}")
+FILLED_IN = re.compile(r"viết tay|viết bằng chữ|người nộp", re.I)       # slips filled in by hand; on printed ones a cut-out code is read worse than the page
+NUMBERS = ("Tìm mọi CON SỐ VIẾT TAY trên ảnh (số phiếu, số tiền, ngày, số lượng). Trả về DUY NHẤT JSON: [{\"text\": \"số đọc được\", \"box\": [x1, y1, x2, y2]}, ...], "
+           "tọa độ thang 0-1000 của ảnh. Không có thì trả [].")
+LINES = ("Tìm mọi dòng viết tay là câu chữ (họ tên, lý do, nội dung), đứng sau chữ in sẵn; không lấy số, chữ ký, địa chỉ. Trả về DUY NHẤT JSON: "
+         "[{\"text\": \"chữ viết tay đọc được\", \"box\": [x1, y1, x2, y2]}, ...], box bao cả dòng, tọa độ thang 0-1000 của ảnh. Không có thì trả [].")
+SEPARATE = ("[Lần đọc riêng các dòng viết tay: {lines}. Lần đọc này thường đúng hơn bản chép phía trên: khác nhau thì lấy cách đọc thành cụm từ có nghĩa, thường gặp trên chứng từ, không cần cắt nhỏ ảnh để soi.]")
+COPY_NUMBER = "Chép con số viết tay trên ảnh, đủ mọi chữ số kể cả số 0 ở đầu. Chỉ trả lời con số."
+COPY_NAME = "Trên ảnh là họ tên người Việt viết tay. Chép đúng họ tên, đủ dấu (nhìn kỹ dấu nặng dưới chữ, dấu mũ). Chỉ trả lời họ tên."
+CONFIRMED = ("[Chữ viết tay đã phóng to, ít nhất hai lần đọc giống nhau: {value}. Đây là cách đọc chắc nhất hiện có, không cần soi lại.]")
 PER_CALL = 6        # images in one request; requests per minute are scarce
 READER = ("Bạn đọc chứng từ từ ảnh. Chép đúng những gì nhìn thấy, giữ dấu tiếng Việt, từng chữ số. Trường nào mờ, bị che hoặc không có thì ghi rõ "
           "'không đọc được' hoặc 'không có', tuyệt đối không suy đoán. Trả lời riêng cho từng ảnh theo số thứ tự, ngắn gọn.")
@@ -86,8 +99,54 @@ async def transcribe(box: Container, llm: LLM, on_reply, scans: list[dict], budg
         # Read alone, a page is copied more exactly than among thirteen others.
         await asyncio.gather(*(one([p]) for p in [p for p in texts if accented_code(texts[p])][:6]))
 
+    async def places(path: str, question: str) -> list[tuple]:
+        async with gate:
+            done = await box.helper("image", {"paths": [path]}, 60)
+            reply = await llm.call([image_message(question, await box.images(done.get("images", [])))], role="flash", max_tokens=1500, on_reply=on_reply)
+        found = [(path, f["box"], str(f["text"]).strip()) for f in json.loads(re.search(r"\[.*\]", reply.content, re.S)[0]) if len(f["box"]) == 4]
+        if question == LINES:       # words are read better on the whole picture than enlarged; amounts in words are not
+            if lines := [f[2] for f in found if " " in f[2] and not re.search(r"\d{3}|đồng\W*$", f[2])][:4]:
+                texts[path] += "\n" + SEPARATE.format(lines="; ".join(lines))
+            return [f for f in found if FULL_NAME.fullmatch(f[2])][:1]
+        # an amount is checked against its words, a year is never in doubt, and one or two digits cannot be told from other numbers
+        return [f for f in found if re.fullmatch(r"(?!20\d\d$)\d{3,}", f[2])][:2]
+
+    async def read_again(path: str, place: list, first: str) -> None:
+        name = bool(FULL_NAME.fullmatch(first))
+        async with gate:
+            cut = await box.images((await box.helper("image", {"paths": [path], "crop": around(place, name)}, 60)).get("images", []))
+            # the first reading of a name counts as well; that of a number does not, since a whole page shows an 8 as a 5 most of the time
+            seen = [first] if name else []
+            for roles in (("swift", "flash"), ("pro",)):        # V Pro is asked only when the others differ: its share per minute is small
+                answers = await asyncio.gather(*(llm.call([image_message(COPY_NAME if name else COPY_NUMBER, cut)], role=role, max_tokens=100, on_reply=on_reply)
+                                                 for role in roles), return_exceptions=True)
+                seen += [plain_name(a.content) if name else re.sub(r"\D", "", a.content) for a in answers if not isinstance(a, BaseException)]
+                value, votes = Counter(v for v in seen if v).most_common(1)[0] if any(seen) else ("", 0)
+                if votes > 1:
+                    break
+        if votes > 1 and len(value) > 2:
+            texts[path], old = (name_right if name else put_right)(texts[path], value)
+            if value in (texts[path] if name else re.sub(r"\D", "", texts[path])):         # else it was cut badly: the copy stays as it is
+                texts[path] += "\n" + CONFIRMED.format(value=value + (f" (lần chép đầu nhầm thành {old})" if old else ""))
+
+    async def handwriting(paths: list[str]) -> None:
+        """Numbers and names of handwritten slips are cut out, enlarged and read again one by one. Read with the whole page, or several cuts
+        in one request, an 8 came back as a 5 most of the time; alone and enlarged it was right in 16 tries of 16."""
+        spots = await asyncio.gather(*(places(p, q) for q in (NUMBERS, LINES) for p in paths), return_exceptions=True)
+        done = await asyncio.gather(*(read_again(*s) for part in spots if isinstance(part, list) for s in part), return_exceptions=True)
+        for e in (e for e in (*spots, *done) if isinstance(e, BaseException)):
+            llm.logger.warning("chưa đọc lại được một chỗ viết tay: %s: %s", type(e).__name__, str(e)[:200])
+
+    async def all_and_handwriting() -> None:
+        await all_pages()
+        if pages_by_hand := [p for p in texts if FILLED_IN.search(texts[p])][:6]:
+            try:
+                await handwriting(pages_by_hand)
+            except Exception as e:      # the pages stay as copied
+                llm.logger.warning("chưa đọc lại được chữ viết tay: %s: %s", type(e).__name__, str(e)[:200])
+
     try:
-        await asyncio.wait_for(all_pages(), TRANSCRIBE_SECONDS)
+        await asyncio.wait_for(all_and_handwriting(), TRANSCRIBE_SECONDS)
     except TimeoutError:
         llm.logger.warning("hết %d giây khi chép trang quét", TRANSCRIBE_SECONDS)
     unread = [p for p in pages if p not in texts] + skipped
@@ -118,6 +177,59 @@ async def view_image(box: Container, state: State, paths, crop=None, rotate=None
     return ToolResult(done["text"], done["ok"], await box.images(done.get("images", [])))
 
 
+def around(box, line=False) -> list[float]:
+    """The place of a number, widened: the places a model gives are off by up to its width, and a cut-off number is read wrongly."""
+    out = []
+    for a, b, more, least in ((0, 820, 0, 820), (box[1], box[3], 0, 120)) if line else ((box[0], box[2], 60, 200), (box[1], box[3], 0, 90)):
+        a, b = sorted((float(a), float(b)))
+        half = min(max(b - a + more, least), 1000) / 2
+        middle = min(max((a + b) / 2, half), 1000 - half)
+        out.append((middle - half, middle + half))
+    return [out[0][0], out[1][0], out[0][1], out[1][1]]
+
+
+def put_right(text: str, number: str) -> tuple[str, str]:
+    """The page with the number in place of the one that differs from it in one digit, and what stood there before."""
+    found = re.findall(r"(?<![\d.,])\d[\d.,]*\d(?![\d])", text)
+    if any(re.sub(r"\D", "", f) == number for f in found):
+        return text, ""
+    near = {f for f in found if len(d := re.sub(r"\D", "", f)) == len(number) and sum(a != b for a, b in zip(d, number)) == 1}
+    if len(near) != 1:
+        return text, ""
+    old, digits = near.pop(), iter(number)
+    return text.replace(old, "".join(next(digits) if c.isdigit() else c for c in old)), old
+
+
+def plain_name(answer: str) -> str:
+    """The name alone, also when the printed words before it were copied too."""
+    text = unicodedata.normalize("NFC", answer).strip().split("\n")[0].split(":")[-1].strip(" .[]*\"")
+    return text if FULL_NAME.fullmatch(text) else ""
+
+
+def name_right(text: str, name: str) -> tuple[str, str]:
+    """The page with the name in place of the one that differs from it in one word only, and what stood there before."""
+    if name in text:
+        return text, ""
+    words, near = name.split(), set()
+    for line in text.split("\n"):
+        parts = re.findall(r"[^\W\d_]+", line)
+        for i in range(len(parts) - len(words) + 1):
+            there = parts[i:i + len(words)]
+            if sum(a != b for a, b in zip(there, words)) == 1 and " ".join(there) in line:
+                near.add(" ".join(there))
+    if len(near) != 1:
+        return text, ""
+    old = near.pop()
+    return text.replace(old, name), old
+
+
+def digit_doubts(first: str, second: str) -> list[str]:
+    """Numbers that the two readings give with one digit different, such as 7382 and 7352."""
+    one, two = (list(dict.fromkeys(re.findall(r"(?<!\d)\d{3,}(?!\d)", re.sub(r"(?<=\d)[.,](?=\d{3})", "", text)))) for text in (first, second))
+    return [f"{a} / {b}" for a in one if a not in two for b in two
+            if b not in one and len(a) == len(b) and sum(x != y for x, y in zip(a, b)) == 1]
+
+
 async def read_images(box: Container, state: State, llm: LLM, on_reply, paths, question: str, rotate=None) -> ToolResult:
     paths = [paths] if isinstance(paths, str) else list(paths)
     skipped = paths[36:]
@@ -145,6 +257,8 @@ async def read_images(box: Container, state: State, llm: LLM, on_reply, paths, q
     for i, group in enumerate(groups):
         first, second = answers[2 * i], answers[2 * i + 1]
         out.append(f"### Ảnh {', '.join(group)}\n[Lần đọc 1]\n{first}\n[Lần đọc 2]\n{second}")
+        if doubts := digit_doubts(first, second):
+            out.append(DOUBT.format(pairs="; ".join(doubts[:8])))
     if skipped:
         out.append(f"CHƯA ĐỌC {len(skipped)} ảnh cuối: {', '.join(skipped)}")
     return ToolResult("\n\n".join(out))

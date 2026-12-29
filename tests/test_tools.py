@@ -2,6 +2,7 @@ import shutil
 import io
 import json
 import zipfile
+from types import SimpleNamespace
 
 import pytest
 
@@ -156,6 +157,7 @@ async def test_mistakes_of_the_model_become_messages(box):
 
 
 async def test_a_workbook_is_read(box, environment):
+    openpyxl = pytest.importorskip("openpyxl")
     openpyxl = pytest.importorskip("openpyxl")
     book = openpyxl.Workbook()
     book.active.append(["Mã", "Số tiền"])
@@ -519,3 +521,61 @@ def test_months_kept_as_month_and_year_are_named():
     code = 'm = re.search(r"(\\d{1,2})\\s*/\\s*(\\d{4})", t)\nky = ({})\nprint(ky >= bat_dau)'
     assert month_first(code.replace("{})", "int(m.group(1)), int(m.group(2)))"))
     assert not month_first(code.replace("{})", "int(m.group(2)), int(m.group(1)))"))
+
+
+def test_cells_carry_the_name_of_their_column(tmp_path):
+    (tmp_path / "a.csv").write_text("ma;mst;di_dong\nK1;0300000001;0900000001\nK2;;0900000002\n", encoding="utf-8")
+    assert brok.cells(tmp_path / "a.csv") == [("", 2, "ma", "K1"), ("", 2, "mst", "0300000001"), ("", 2, "di_dong", "0900000001"),
+                                              ("", 3, "ma", "K2"), ("", 3, "di_dong", "0900000002")]
+    openpyxl = pytest.importorskip("openpyxl")
+    book = openpyxl.Workbook()
+    for line in (["DANH SÁCH"], ["Tên", "MST"], ["A", "0300000001"]):
+        book.active.append(line)
+    book.create_sheet("Trống")
+    book.save(tmp_path / "b.xlsx")
+    assert brok.cells(tmp_path / "b.xlsx")[-1] == ("Sheet", 3, "MST", "0300000001")
+
+
+def test_two_readings_that_differ_in_one_digit_are_named():
+    assert images.digit_doubts("Số: 7382, tiền 2.640.000 đ", "Số 7352, tiền 2640000") == ["7382 / 7352"]
+    assert images.digit_doubts("Số 7380 và 7382", "Số 7382 và 7380") == []
+
+
+def test_an_enlarged_number_corrects_the_copy():
+    assert images.around([660, 240, 710, 300]) == [585, 225, 785, 315]
+    assert images.around([950, 0, 1000, 30]) == [800, 0, 1000, 90]
+    assert images.put_right("Số: 7352, 2.640.000 đ", "7382") == ("Số: 7382, 2.640.000 đ", "7352")
+    assert images.put_right("Số: 7380 và 7382", "7382") == ("Số: 7380 và 7382", "")
+    assert images.put_right("Số: 7362 và 7352", "7382")[1] == ""         # two numbers could be meant: nothing is changed
+
+
+def test_an_enlarged_name_corrects_the_copy():
+    page = "Họ và tên người nộp tiền: [Đỗ Thị Nga Mai]\nĐịa chỉ: Hà Nội"
+    assert images.plain_name("Họ và tên: Đỗ Thị Ngọc Mai.") == "Đỗ Thị Ngọc Mai" and not images.plain_name("không đọc được")
+    assert images.name_right(page, "Đỗ Thị Ngọc Mai") == (page.replace("Nga", "Ngọc"), "Đỗ Thị Nga Mai")
+    assert images.name_right(page, "Trần Văn Ba") == (page, "")
+
+
+async def test_handwritten_numbers_are_read_a_second_time(tmp_path):
+    class Box:
+        async def helper(self, name, given, timeout):
+            return {"ok": True, "pack": "p.zip", "images": ["1.jpg"]}
+        async def get(self, path):
+            packed = io.BytesIO()
+            with zipfile.ZipFile(packed, "w") as z:
+                z.writestr("1.jpg", b"x")
+            return packed.getvalue()
+        async def images(self, paths):
+            return [b"x"]
+        async def put(self, text, path):
+            pass
+
+    class Model:
+        logger = None
+        async def call(self, messages, **given):
+            said = str(messages)
+            return SimpleNamespace(finish_reason="stop", content='[{"text": "7352", "box": [610, 208, 680, 245]}]' if "CON SỐ VIẾT TAY" in said
+                                   else "7382" if "Chép con số" in said else '[{"text": "Thu tiền hàng", "box": [1, 2, 3, 4]}]' if "câu chữ" in said else "=== 1\nPhiếu thu\nSố: 7352\n(Viết bằng chữ): Một triệu đồng")
+
+    text = await images.transcribe(Box(), Model(), lambda reply: None, [{"path": "a.png"}], 9000)
+    assert "Thu tiền hàng" in text and "Số: 7382" in text and "nhầm thành 7352" in text

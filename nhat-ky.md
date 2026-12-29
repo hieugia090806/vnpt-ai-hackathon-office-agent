@@ -387,7 +387,7 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 - **Chuyện gì:** V Pro đang nghĩ thì hết 100 giây, agent hỏi lại cùng mức suy luận và lại hết 100 giây. Mất 213 giây trước khi bắt đầu làm bài.
 - **Đã sửa:** hết giờ khi đang nghĩ thì lần sau hạ mức suy luận xuống thấp. Trường hợp cổng im lặng từ đầu vẫn hỏi lại như cũ.
 
-### 61. Thư khách chỉ nhờ báo giá: có trả lời hay không (25/12/2026) · Chưa sửa
+### 61. Thư khách chỉ nhờ báo giá: có trả lời hay không (25/12/2026) · Đã sửa ở mục 115
 
 - **Chuyện gì:** đề bảo trả lời khách "đặt hàng hoặc yêu cầu báo tổng tiền". Khách nhờ báo giá kèm số lượng thì hai lần chạy hiểu khác nhau: một lần không trả lời, một lần gửi báo giá. Đơn hàng thì hai lần giống hệt nhau.
 - **Còn lại:** câu chữ của đề cho phép cả hai cách hiểu, chưa có căn cứ để chọn nên chưa sửa.
@@ -637,3 +637,27 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 
 - **Chuyện gì:** kế hoạch chép lại lời nhắc của chính mình về khoản chuyển kỳ, rồi bước kết thúc tưởng quy chế có điều khoản đó và hỏi lại. Dấu hiệu này có ở kế hoạch của 6 bài trong `b0005`; khi thử lại, một bài màn hình mất thêm khoảng một phút vì vậy.
 - **Đã sửa:** chỉ tính câu có trong đề, tài liệu, hoặc câu trong kế hoạch không phải lời nhắc chép lại.
+
+### 115. Trả lời cả thư chỉ hỏi giá (29/12/2026) · Đã sửa lời nhắc
+
+- **Chuyện gì:** đề nêu việc riêng cho từng loại thư. Bản v1.5 gộp "chỉ hỏi giá" vào loại "yêu cầu báo tổng tiền" nên gửi thừa một thư. Các batch trước lúc gửi lúc không.
+- **Căn cứ để sửa:** trong cùng một bài có một thư khác xin báo tổng tiền, nên hai loại là hai loại khác nhau.
+- **Đã sửa:** mỗi thư, phiếu chỉ thuộc một loại và chỉ làm việc đề nêu cho loại đó. Loại đề gọi là "chỉ ..." thì không trả lời. Lần sửa đầu chưa đủ mạnh, kế hoạch vẫn gộp; phải nói rõ hơn mới đúng. Hai bài chạy lại đều đúng.
+
+### 116. Lấy nhầm nhãn của ô trong bảng, vá regex nhiều lần, gõ đè kết quả đã tính (29/12/2026) · Đã sửa
+
+- **Chuyện gì:** khi phân loại nhiều tệp, script lấy ô đầu dòng làm nhãn thay vì tên cột, nên mã số thuế và đầu số công khai bị xếp thành số điện thoại. Agent vá regex hơn mười lần, rồi gõ tay lại kết quả sau khi script lỗi và gõ thiếu một loại. Sai 3 trên 46 tệp.
+- **Đã sửa:** thêm `brok.cells(path)` trả về từng ô kèm tên cột. Lời nhắc: gom hết giá trị và nhãn, in ra, đọc, rồi mới ghi; sai hai lần thì bỏ regex; không gõ đè lên kết quả đã tính. Chạy lại đúng cả 3 tệp.
+
+### 117. Đọc nhầm một chữ số, một họ tên viết tay (29/12/2026) · Đã sửa
+
+- **Chuyện gì:** số 8 viết tay bị đọc thành số 5 ở hầu hết các lần đọc cả trang. Hỏi lại "A hay B" thì mô hình ngả theo số nêu trước.
+- **Các cách đã thử mà không được:** nhắc agent tự phóng to (nó cắt đúng một chữ số nên càng khó đọc); gửi nhiều mảnh cắt trong một lần gọi; bước kiểm tra còn bắt đổi số đúng thành sai vì tin bản chép đầu.
+- **Đã sửa:** với phiếu điền tay, chương trình tự tìm chỗ có số phiếu và họ tên, cắt đủ cả con số, phóng to rồi hỏi từng mảnh một; hai lần đọc giống nhau thì sửa bản chép. Đo số phiếu: 16 trên 16 lần đúng. Câu chữ thì ngược lại, phóng to đọc kém hơn, nên chỉ đọc riêng trên ảnh nguyên.
+- **Giới hạn:** không dùng cho phiếu in sẵn, vì ở đó mảnh cắt đọc kém hơn cả trang.
+- **Bài học:** đo từng cách trên nhiều ảnh trước khi đưa vào agent, đừng chỉ sửa lời nhắc rồi chạy lại một bài.
+
+### 118. Tải thử và chạy bài cùng lúc trên một key (29/12/2026) · Đã tránh
+
+- **Chuyện gì:** vừa chạy một bài vừa đo ảnh bằng cùng key nên bài đó bị giới hạn lượt gọi, chậm gần gấp đôi.
+- **Cách tránh:** mỗi lúc chỉ một việc dùng key, nhất là khi chạy batch.
