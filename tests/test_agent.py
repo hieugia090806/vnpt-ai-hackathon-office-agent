@@ -259,6 +259,18 @@ async def test_the_same_result_from_another_script_is_not_repeated(make_run):
     assert sum(first in r for r in results) == 1 and any("GIỐNG HỆT" in r for r in results)
 
 
+async def test_a_small_result_for_the_third_time_is_named(make_run):
+    line = "/admin/tickets/YC-1 | Trạng thái: Mới | khách nhờ đổi sang cỡ khác, gửi ngày 04/11"
+    looks = [answer("", ("run_python", {"code": f"x = {n}\nprint({line!r})"})) for n in range(3)]
+    run, _ = await make_run(PLAN, *looks, answer("", WRITE), answer("", ("finish", {"summary": "xong"})), PASS)
+    run.state.held = [{"method": "POST", "url": "http://a/b"}]
+    assert "send_held = true NGAY" in run.waiting()
+    run.state.held = []
+    await run.go()
+    results = [m["content"] for turn in run.talk.turns for m in turn if m["role"] == "tool"][:3]
+    assert ["y hệt 3 lần" in r for r in results] == [False, False, True] and all(line in r for r in results)
+
+
 async def test_the_spare_model_may_only_send_what_was_prepared(make_run):
     from brok_agent.llm import ToolCall
     run, _ = await make_run()

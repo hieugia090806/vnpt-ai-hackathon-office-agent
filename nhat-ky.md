@@ -661,3 +661,9 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 
 - **Chuyện gì:** vừa chạy một bài vừa đo ảnh bằng cùng key nên bài đó bị giới hạn lượt gọi, chậm gần gấp đôi.
 - **Cách tránh:** mỗi lúc chỉ một việc dùng key, nhất là khi chạy batch.
+
+### 119. Tìm đi tìm lại một dữ kiện đã có trong khi thao tác đã quyết định vẫn chờ gửi (29/12/2026) · Đã sửa
+
+- **Chuyện gì:** một bài mẫu mọi khi chạy 3–5 phút lần này mất 8 phút 40 (vẫn được 1.0). Sau bước rà soát, agent chạy cùng một phép tìm hơn mười lần, mỗi lần viết khác một chút, ra đúng một dòng như cũ. Bộ chặn lặp chỉ xét kết quả dài trên 300 ký tự nên không thấy.
+- **Đã sửa:** kết quả ngắn ra y hệt lần thứ ba thì báo là đã đủ dữ kiện, nhắc gửi các thao tác đang chờ và để V Pro suy nghĩ ở bước kế tiếp. Chưa thử được với V Pro thật vì đã hết hạn mức ngày.
+- **Bài học:** đúng điểm chưa đủ, phải so cả thời gian với các lần chạy trước để thấy vòng lặp.

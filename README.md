@@ -62,6 +62,8 @@ Chạy lại bằng V Pro, bản cuối của từng phần sửa, so với kế
 | `d5.don-hang-b2b.s0100`, `s0101` | `s0100` tạo thừa đơn | đúng đơn, không gửi thư thừa |
 | `d5.tra-cuu-bao-hanh.s0103`, `d6.hoan-tien.s0101` | đúng | giống `b0005` |
 
+Hai bài mẫu có chấm điểm (`d3`, `d6`) đều được 1.0, nhưng `d6` mất 8 phút 40 vì tìm đi tìm lại một dữ kiện (mục 119). Phần chặn thêm sau đó mới qua kiểm thử đơn vị và một lần chạy bài `d6` bằng V Flash thay cho V Pro (1.0, 2 phút 34; vòng lặp không xuất hiện nên phần chặn chưa được dùng tới), vì V Pro đã hết hạn mức ngày.
+
 Chưa chạy trọn batch với bản này.
 
 ### Bản 1.5 (29/12/2026)

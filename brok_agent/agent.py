@@ -9,6 +9,7 @@ import functools
 import json
 import os
 import re
+from collections import Counter
 from pathlib import Path
 
 import openai
@@ -123,6 +124,9 @@ SPARE_LATE = ("Sắp hết giờ, làm NGAY bằng một lần gọi công cụ,
 SAME_RESULT = ("Kết quả này GIỐNG HỆT kết quả của một lượt trước, vẫn còn nguyên ở trên, nên không chép lại. Bạn đã có dữ liệu này: ĐỪNG in lại lần nữa. "
                "Nêu ngắn gọn kết luận rút ra từ nó, rồi làm bước KHÁC tiếp theo để hoàn thành đề (tính, ghi lên phần mềm, ghi tệp kết quả).")
 
+SHORT_AGAIN = ("\n[Kết quả này đã ra y hệt {n} lần. Tìm thêm bằng cách khác một chút cũng chỉ ra như vậy: dữ kiện này coi như đã đủ. Làm bước KHÁC tiếp theo của đề.]")
+WAITING = "\n[Đang có {n} thao tác ghi chờ gửi. Đã rà xong và không phải sửa gì thì gọi http_request với send_held = true NGAY; phải sửa thì gửi bản đã sửa.]"
+
 
 class Run:
     """One task from start to end. Holds every piece of state, because several tasks share one process."""
@@ -134,6 +138,7 @@ class Run:
         self.outputs: list[str] = []
         self.corrections = 0
         self.recent: list[str] = []
+        self.short: Counter = Counter()      # how often each result came back
         self.last_images: list[bytes] = []
         self.warned = self.nudged = self.asked_to_act = self.halfway = False
         self.last_call, self.same = None, 0
@@ -391,7 +396,14 @@ class Run:
         if result.ok and len(result.text) > 300 and not result.images and not result.done and call.name != "gui" and self.talk.holds(result.text):
             self.state.decide_next = True
             result.text = ""
-            return SAME_RESULT
+            return SAME_RESULT + self.waiting()
+        if result.ok and len(result.text) > 60 and not result.images and not result.done and call.name != "gui":
+            # A public example once ran one small search ten times, each worded a little differently, with the decided writes waiting.
+            self.short[result.text] += 1
+            if self.short[result.text] > 2:
+                self.recent.clear()
+                self.state.decide_next = True
+                return SHORT_AGAIN.format(n=self.short[result.text]) + self.waiting()
         if result.ok:
             self.recent.clear()
             return ""
@@ -400,6 +412,9 @@ class Run:
             self.state.decide_next = True
             return f"\n[{len(self.recent)} lần lỗi liên tiếp. Dừng cách này, nghĩ lại nguyên nhân và chọn cách khác hẳn.]"
         return ""
+
+    def waiting(self) -> str:
+        return WAITING.format(n=len(self.state.held)) if self.state.held else ""
 
     async def finished(self, summary: str) -> bool:
         """Step 4. Files are checked by code every time; the reviewer is asked while there is time to act on its answer."""
