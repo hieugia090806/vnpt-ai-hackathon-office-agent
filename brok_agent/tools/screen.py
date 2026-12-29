@@ -50,7 +50,9 @@ COMMITTING = re.compile(r"^\W*(?:không\s+|đồng ý\s+)?(duyệt|phê duyệt|
 
 
 MISSED = ("CHƯA CHẠY thao tác nào. Điểm {point} không nằm trên nút nào mà ở {what}. Trang có thể đã dài ra hoặc cuộn đi sau lần ghi trước, nên nút đã đổi chỗ. "
-          "Xem ảnh hiện tại dưới đây, nhắm lại TÂM nút rồi gọi lại; nếu chắc chắn điểm này đúng thì gọi lại y như cũ.")
+          "Xem ảnh hiện tại dưới đây, nhắm lại TÂM nút rồi gọi lại; nếu chắc chắn điểm này đúng thì gọi lại y như cũ. "
+          "COI CHỪNG GỬI HAI LẦN: đã bấm gửi hoặc lưu đối tượng này ở lần trước mà nút biến mất, hay ảnh hiện 'Đã lưu', 'Đã gửi', thì phần mềm ĐÃ nhận: "
+          "không điền lại form, mở danh sách đã gửi hoặc trang của đối tượng để kiểm.")
 
 
 SPARED = "CHƯA CHẠY thao tác nào: điểm sắp bấm là nút ghi nhận, hoặc chưa đọc được là gì. Xem ảnh, nếu đúng ý thì gọi lại với commits: true."

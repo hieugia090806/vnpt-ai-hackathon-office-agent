@@ -601,3 +601,8 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 
 - **Chuyện gì:** hai đơn của cùng một người nằm sát nhau. Agent bấm chọn dòng và bấm duyệt trong một lần gọi, dòng được chọn lại là dòng dưới, phần mềm không cho sửa lại.
 - **Đã sửa:** lời nhắc yêu cầu nhìn thấy đúng dòng được tô rồi mới bấm nút ghi khi có dòng trùng tên.
+
+### 108. Gửi một thư hai lần trên màn hình (29/12/2026) · Đã sửa lời nhắc
+
+- **Chuyện gì:** bấm Gửi xong thì nút đổi thành "Đã lưu" và trang dài ra. Agent bấm lại, công cụ báo "nút đã đổi chỗ, nhắm lại", nên agent điền lại form và gửi bản thứ hai.
+- **Đã sửa:** câu báo đó giờ nói rõ thư có thể đã được gửi, phải mở danh sách đã gửi để kiểm trước.
