@@ -8,7 +8,7 @@ import pytest
 from harbor.models.trajectories import Trajectory as HarborTrajectory
 
 from brok_agent import checker
-from brok_agent.agent import BrokAgent, Run
+from brok_agent.agent import BrokAgent, Run, moved_between_periods
 from brok_agent.config import Clock, Config
 from brok_agent.container import brok
 from brok_agent.conversation import Conversation
@@ -276,3 +276,10 @@ async def test_a_rule_that_moves_amounts_between_periods_is_checked_both_ways(ma
     await run.go()
     asked = [m["content"] for turn in run.talk.turns for m in turn if m["role"] == "user" and "DỒN VÀO" in str(m["content"])]
     assert run.ended == "xong" and len(asked) == 1 and "sau ngày khóa sổ" in asked[0]
+
+
+def test_a_plan_that_repeats_its_prompt_is_no_rule_about_periods():
+    echo = "Điều khoản đổi kỳ (lập sau khóa sổ / trả hàng tháng sau / điều chuyển) có HAI hệ quả: khoản bị đẩy sang kỳ sau"
+    assert not moved_between_periods("Xét đơn chờ duyệt.", echo)
+    assert moved_between_periods("Phiếu trả lập sau ngày khóa sổ thì tính sang kỳ sau.", echo)
+    assert moved_between_periods("Tính doanh số.", "Phiếu trả lập sau ngày 05 tháng sau thì trừ vào kỳ sau")

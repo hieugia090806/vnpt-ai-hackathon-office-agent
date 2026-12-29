@@ -615,7 +615,8 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 ### 110. Cách đếm ngày chỉ áp cho hạn đứng gần nhất (29/12/2026) · Đã sửa lời nhắc
 
 - **Chuyện gì:** quy định nêu hạn chung, rồi hạn riêng cho một nhóm, rồi mới nói cách đếm ngày. `b0005` chỉ đếm ngày làm việc cho nhóm riêng nên coi một yêu cầu là quá hạn. Hai batch trước đếm cho cả hai hạn.
-- **Đã sửa:** cách đếm nêu ở cuối câu áp dụng cho mọi hạn trong câu. Kết luận không điền vừa mẫu kết quả thì đọc lại điều khoản.
+- **Sửa lần đầu chưa đủ:** câu nhắc chỉ nằm ở bước làm, không có ở bước lập kế hoạch. Chạy lại lần hai thì kế hoạch hiểu sai và cả bài sai theo. Một lần chạy đúng chưa chứng minh được gì.
+- **Đã sửa:** thêm vào cả bước lập kế hoạch và câu hỏi lại khi không gửi thao tác nào: cách đếm nêu ở cuối câu áp dụng cho mọi hạn trong câu. Kết luận không điền vừa mẫu kết quả thì đọc lại điều khoản.
 
 ### 111. Tự điền ô ghi chú không ai yêu cầu (29/12/2026) · Đã sửa lời nhắc
 
@@ -626,3 +627,13 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 
 - **Chuyện gì:** khi thử bản đang sửa, agent hoàn tiền đúng rồi tự đổi phiếu yêu cầu sang "Đã đóng". Đề không giao việc đó và dặn không làm thao tác nào khác. Kế hoạch đã tự thêm việc này.
 - **Đã sửa:** kế hoạch chỉ gồm việc có trong đề hoặc quy chế. Đề dặn như vậy mà agent đổi trạng thái một loại hồ sơ khác thì bị hỏi lại một lần trước khi gửi.
+
+### 113. Dùng số dư chốt đầu ngày thay vì tính từ hóa đơn và khoản thu (29/12/2026) · Đã sửa lời nhắc
+
+- **Chuyện gì:** khi chạy thử lại một bài xét hạn mức, agent lấy số dư có sẵn trên trang khách hàng, bỏ qua khoản thu mới trong ngày mà nó đã đọc, nên từ chối nhầm một đơn. Ba batch trước làm đúng bài này.
+- **Đã sửa:** quy chế nói cách tính thì phải tính đúng như vậy từ từng dòng. Bước rà trước khi ghi yêu cầu chạy script cộng trừ từng dòng cho mọi đối tượng.
+
+### 114. Câu hỏi về khoản chuyển kỳ hiện ở bài không có chuyển kỳ (29/12/2026) · Đã sửa
+
+- **Chuyện gì:** kế hoạch chép lại lời nhắc của chính mình về khoản chuyển kỳ, rồi bước kết thúc tưởng quy chế có điều khoản đó và hỏi lại. Dấu hiệu này có ở kế hoạch của 6 bài trong `b0005`; khi thử lại, một bài màn hình mất thêm khoảng một phút vì vậy.
+- **Đã sửa:** chỉ tính câu có trong đề, tài liệu, hoặc câu trong kế hoạch không phải lời nhắc chép lại.

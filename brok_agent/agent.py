@@ -40,6 +40,14 @@ MISCOMPARED = ("[SO SÁNH SAI: bạn viết {wrong}, nhưng tính bằng mã th�
                "kể cả đối tượng khác cùng kiểu, sửa tệp kết quả nếu đã ghi, rồi mới làm tiếp. Nếu đó chỉ là cách viết tắt và kết luận vẫn đúng thì gọi lại như cũ.]")
 SHIFTS = re.compile(r"[^.;\n]{0,160}(?:(?:lập|tạo|phát sinh|nhận|ghi)[^.;\n]{0,40} sau (?:ngày |khi |hạn )?(?:chốt|khóa|khoá)"
                     r"|(?:chuyển|tính|trừ|hạch toán|ghi|cộng)(?: nhận)? (?:sang|vào|qua) (?:kỳ|tháng) (?:sau|kế|tiếp|chứa|lập|phát sinh))[^.;\n]{0,160}", re.I)
+ECHO = re.compile(r"hệ quả|đổi nhóm|trả hàng tháng sau|nếu [^.;]{0,20}có|không có|điều chuyển", re.I)       # the words of our own planning prompt, not of a rule
+
+
+def moved_between_periods(sources: str, plan: str) -> re.Match | None:
+    """The rule that moves amounts to another period. The plan counts only when it is not just repeating the prompt it was written from."""
+    return SHIFTS.search(sources) or next((m for m in SHIFTS.finditer(plan) if not ECHO.search(m.group(0))), None)
+
+
 BOTH_WAYS = ("Chưa kết thúc: quy ước có điều khoản làm một khoản đổi kỳ (\"{rule}\"). Báo cáo của bạn chưa cho thấy đã tính chiều DỒN VÀO. "
              "Bằng một script duyệt TOÀN BỘ danh sách khoản đó, không chỉ khoản gắn với đơn hay chứng từ của kỳ được hỏi, rồi in hai danh sách cho từng kỳ có trong câu hỏi: "
              "(1) khoản của kỳ này bị đẩy sang kỳ khác; (2) khoản của kỳ TRƯỚC, lập sau ngày chốt của kỳ trước, rơi vào kỳ này. Sửa kết quả nếu thiếu chiều nào rồi gọi finish lại.")
@@ -413,9 +421,9 @@ class Run:
             self.asked_to_act = True
             self.talk.add({"role": "user", "content": "Chưa kết thúc: chưa gửi thao tác ghi nào (POST) lên phần mềm. Báo cáo trong tệp không thay cho thao tác. "
                            "Nếu đề yêu cầu duyệt, từ chối, cập nhật, lập phiếu, trả lời thư... trên phần mềm thì gửi ngay bằng http_request cho từng đối tượng rồi đọc lại trạng thái; "
-                           "nếu kết luận đúng là không được làm gì (từ chối mà đề dặn không thao tác) hoặc đề chỉ cần tra cứu thì gọi finish lại, đừng thao tác thêm." + "".join(f"\n- {p}" for p in found.problems)})
+                           "nếu kết luận đúng là không được làm gì (từ chối mà đề dặn không thao tác) hoặc đề chỉ cần tra cứu thì gọi finish lại, đừng thao tác thêm. Từ chối vì quá hạn thì xem lại cách đếm ngày: câu nói cách đếm (ngày làm việc, trừ ngày nghỉ, tính từ ngày nào) áp dụng cho mọi hạn nêu trong cùng câu." + "".join(f"\n- {p}" for p in found.problems)})
             return False
-        rule = None if self.asked_both_ways or self.clock.elapsed > self.config.soft_deadline else SHIFTS.search(f"{self.instruction}\n{self.plan.text()}\n{self.seen.text}")
+        rule = None if self.asked_both_ways or self.clock.elapsed > self.config.soft_deadline else moved_between_periods(f"{self.instruction}\n{self.seen.text}", self.plan.text())
         if rule and not re.search(r"dồn vào|rơi vào|(?:kỳ|tháng) trước", summary, re.I):
             self.asked_both_ways = True
             self.talk.add({"role": "user", "content": BOTH_WAYS.format(rule=" ".join(rule.group(0).split()))})

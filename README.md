@@ -50,7 +50,7 @@ python -m pytest
 
 ### Bản 1.5 (29/12/2026)
 
-Sửa theo các bài làm sai của `b0005` (mục 104–112 trong `nhat-ky.md`): không lưu một ô nhập hai lần, không gửi một thư hai lần, so sánh kỳ đúng khi qua năm mới, nhìn đúng dòng trước khi bấm duyệt, thư sau xin hoãn thì không làm theo thư trước, cách đếm ngày áp cho mọi hạn trong câu, không tự đóng phiếu yêu cầu khi đề không giao.
+Sửa theo các bài làm sai của `b0005` (mục 104–114 trong `nhat-ky.md`): không lưu một ô nhập hai lần, không gửi một thư hai lần, so sánh kỳ đúng khi qua năm mới, nhìn đúng dòng trước khi bấm duyệt, thư sau xin hoãn thì không làm theo thư trước, cách đếm ngày áp cho mọi hạn trong câu, không tự đóng phiếu yêu cầu khi đề không giao.
 
 Sáu bài công khai bị nghi sai ở `b0005`, chạy lại mỗi bài một lần bằng V Pro. Bài công khai không có chấm điểm ở máy đội, nên chỉ so kết quả với `b0002` và `b0004` hoặc tự đọc quy chế:
 
@@ -61,9 +61,9 @@ Sáu bài công khai bị nghi sai ở `b0005`, chạy lại mỗi bài một l�
 | `d2.duyet-don-nghi-phep.s0100` | duyệt nhầm dòng | đúng dòng, 374 s |
 | `d5.chon-nha-cung-cap.s0103` | gửi thư hai lần | một thư, 419 s |
 | `d5.don-hang-b2b.s0100` | tạo thừa một đơn | không còn đơn thừa, 268 s |
-| `d6.hoan-tien.s0106` | coi là quá hạn | hoàn đúng món, nhưng tự đóng phiếu yêu cầu; đã sửa ở mục 112 |
+| `d6.hoan-tien.s0106` | coi là quá hạn | lần đầu tự đóng phiếu yêu cầu, lần hai lại coi là quá hạn; sửa thêm rồi đúng 2 lần liền |
 
-Chưa chạy trọn batch với bản này.
+Bốn bài mẫu có chấm điểm (`d1`, `d2`, `d3`, `d6`) đều được 1.0, mỗi bài một lần. Chưa chạy trọn batch với bản này.
 
 ### Bản 1.4 (28/12/2026)
 
