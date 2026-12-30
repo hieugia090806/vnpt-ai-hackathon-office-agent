@@ -719,3 +719,18 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 - **Chuyện gì:** ở bài thứ tư của lần chạy `b0008` đầu tiên, V Flash lọc trên kết quả của `brok.rows`, vốn chỉ trả 50 dòng của trang đầu. Nó kết luận "không có chứng từ nào sau ngày chốt" rồi ghi thừa bốn điều chỉnh. V Pro rà lại cũng không thấy, vì kết quả in ra không nói là còn trang sau.
 - **Đã sửa:** `brok.rows` tự in cảnh báo khi danh sách còn trang sau và chỉ sang `brok.all_rows`; lời dặn cũng ghi rõ. Dừng lần chạy đầu ở bài 8 và chạy lại `b0008` từ đầu bằng bản đã sửa.
 - **Cách né:** công cụ trả về một phần dữ liệu thì phải tự nói ra, không trông vào việc mô hình nhớ.
+
+## Đóng gói vòng 2
+
+### 130. Câu trả lời chỉ về khi đã xong thì agent bỏ hết câu dài (30/12/2026) · Đã có bản vá, chờ đưa vào bản cuối
+
+- **Chuyện gì:** hướng dẫn vòng 2 cho biết agent đi qua một kết nối mô hình có lọc đường dẫn. Chạy thử image với cổng giả lập gom cả câu trả lời rồi mới gửi (21 giây): agent coi im lặng là treo, hỏi lại và đổi mô hình liên tục.
+- **Nguyên nhân:** mức chờ 18 và 25 giây dựa trên việc cổng vòng 1 gửi từng đoạn.
+- **Đã sửa:** agent tự nhận ra câu trả lời có về từng đoạn hay không; không thì chờ đủ 100 giây và không hỏi trùng.
+- **Lần sau:** chưa biết cổng vòng 2 có gửi từng đoạn không. Đừng coi thói quen của cổng vòng 1 là chắc chắn.
+
+### 131. Image phải giống ZIP từng file (30/12/2026) · Đã tránh
+
+- **Chuyện gì:** Python tự tạo `__pycache__` khi chạy, và Docker mặc định thêm một phần "attestation" vào image xuất ra, dễ làm lệch yêu cầu "khớp từng file" và "đúng 1 image".
+- **Đã tránh:** đóng gói chỉ bằng `packaging/pack.py`: lấy mã từ một commit, dựng image với `--provenance=false --sbom=false`, so mã băm từng file, chạy phép thử mục 7, rồi mới tính sha256.
+- **Lần sau:** không nén tay, không dựng lại image sau khi đã tính sha256 (dựng lại thì mã đổi).

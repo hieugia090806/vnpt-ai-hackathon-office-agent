@@ -1,0 +1,6 @@
+*
+!brok_agent
+!requirements.txt
+!constraints.txt
+**/__pycache__
+**/*.pyc
