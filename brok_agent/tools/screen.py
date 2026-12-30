@@ -78,11 +78,28 @@ NOT_CHOSEN = (" CHƯA BẤM nút '{button}': {why}, trong khi note nêu {codes}.
 REASON_CODE = re.compile(r"\b[A-Z]+(?:_[A-Z]+)+\b")
 
 
+NAMED_BUTTON = re.compile(r"(?:bấm|nhấn|ấn|click)\s+(?:vào\s+)?(?:nút\s+)?['\"“‘]?(?:(duyệt|phê duyệt|chấp thuận|chấp nhận|đồng ý|approve)|(từ chối|bác|trả lại|trả về|reject))\b", re.I)
+OPPOSITE = (" CHƯA BẤM: điểm {point} nằm trên nút '{button}', trong khi note nói bấm '{named}'. {before}Bấm nhầm hai nút này thì không sửa lại được. "
+            "Xem ảnh, tìm đúng nút '{named}' và nhắm vào TÂM nút đó; nếu note ghi chưa đúng ý thì sửa note.")
+
+
+def wrong_way(button: str, note: str) -> str:
+    """The button the note names, when the one about to be pressed decides the opposite: approving and rejecting sit side by side, and the
+    place of the button pressed for the object before is easily used again."""
+    named = list(NAMED_BUTTON.finditer(note))
+    if not named or len({bool(m[1]) for m in named}) > 1:
+        return ""
+    approves = re.match(r"\W*(?:đồng ý\s+)?(duyệt|phê duyệt|chấp thuận|chấp nhận|đồng ý|approve)\b", button, re.I)
+    rejects = re.match(r"\W*(không\s+(?:phê\s+)?duyệt|từ chối|bác|trả lại|trả về|reject)\b", button, re.I)
+    return (named[-1][1] or named[-1][2]) if (rejects if named[-1][1] else approves) else ""
+
+
 def last_press(steps: list[dict], note: str) -> int | None:
     """The place of the final click when a value was picked earlier in the same call and the note names a reason code. An item of a list
-    that opened only in this call was aimed at blindly, and a rejection with the wrong reason cannot be taken back."""
+    that opened only in this call was aimed at blindly, and a rejection with the wrong reason cannot be taken back. Also when the note names
+    the button to press: see wrong_way."""
     clicks = [n for n, a in enumerate(steps) if a.get("type") == "click" and "x" in a and "y" in a]
-    if len(clicks) < 2 or not REASON_CODE.search(note) or any(a.get("type") == "goto" for a in steps[clicks[-2]:]):
+    if len(clicks) < 2 or not (REASON_CODE.search(note) or NAMED_BUTTON.search(note)) or any(a.get("type") == "goto" for a in steps[clicks[-2]:]):
         return None
     return clicks[-1]
 
@@ -99,7 +116,9 @@ async def wrong_reason(box: Container, llm: LLM, on_reply, step: dict, note: str
         return "", []
     button, shown = str(seen.get("nut") or ""), REASON_CODE.search(str(seen.get("hop_chon") or ""))
     codes = list(dict.fromkeys(REASON_CODE.findall(note)))
-    if not re.match(r"\W*(từ chối|bác|trả lại|trả về|reject)", button, re.I) or not shown:
+    if named := wrong_way(button, note):
+        return OPPOSITE.format(point=[round(step["x"]), round(step["y"])], button=button[:30], named=named, before="Các thao tác trước đó đã chạy. "), screen
+    if not codes or not re.match(r"\W*(từ chối|bác|trả lại|trả về|reject)", button, re.I) or not shown:
         return "", []
     why = "danh sách mã còn đang mở" if seen.get("dang_mo") is True else f"hộp chọn đang là {shown[0]}" if shown[0] not in codes else ""
     return (NOT_CHOSEN.format(button=button[:30], why=why, codes=", ".join(codes[:4])), screen) if why else ("", [])
@@ -134,6 +153,9 @@ async def under_the_points(box: Container, state: State, llm: LLM, on_reply, act
         if not goes_on and what.get("loai") in ("trong", "o_nhap") and aim["digests"][0] not in state.warned_points:
             state.warned_points.add(aim["digests"][0])
             return True, MISSED.format(point=[round(v) for v in points[0]], what="chỗ trống" if what["loai"] == "trong" else f"ô nhập '{str(what.get('chu') or '')[:40]}'")
+        if not goes_on and what.get("loai") == "nut" and aim["digests"][0] not in state.warned_points and (named := wrong_way(str(what.get("chu") or ""), note)):
+            state.warned_points.add(aim["digests"][0])
+            return True, OPPOSITE.format(point=[round(v) for v in points[0]], button=str(what.get("chu"))[:30], named=named, before="").strip()
         if note and (other := another_object(what, note)) and aim["digests"][0] not in state.warned_points:
             state.warned_points.add(aim["digests"][0])
             return True, OTHER_ROW.format(point=[round(v) for v in points[0]], what=other)

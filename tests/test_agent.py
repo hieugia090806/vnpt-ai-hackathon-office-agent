@@ -7,7 +7,7 @@ import openai
 import pytest
 from harbor.models.trajectories import Trajectory as HarborTrajectory
 
-from brok_agent import checker
+from brok_agent import checker, planner
 from brok_agent.agent import BrokAgent, Run, moved_between_periods
 from brok_agent.config import Clock, Config
 from brok_agent.container import brok
@@ -85,10 +85,16 @@ async def test_a_failed_review_is_sent_back_once(make_run):
 
 
 async def test_gateway_failure_surfaces_and_leaves_a_trajectory(make_run):
-    run, _ = await make_run(PLAN, *[gateway_error(openai.InternalServerError, 503) for _ in range(20)])
+    run, _ = await make_run(PLAN, *[gateway_error(openai.InternalServerError, 503) for _ in range(20)], config=Config(rerun=True))
     with pytest.raises(openai.InternalServerError):
         await run.go()
     assert len(saved(run)["steps"]) == 2
+
+
+async def test_a_gateway_failure_keeps_what_was_done_when_nothing_is_run_again(make_run):
+    run, _ = await make_run(PLAN, answer("", WRITE), gateway_error(openai.AuthenticationError, 401))
+    await run.go()
+    assert run.ended == "lỗi gateway AuthenticationError" and saved(run)["steps"]
 
 
 async def test_out_of_time_ends_quietly(make_run):
@@ -297,3 +303,4 @@ def test_a_plan_that_repeats_its_prompt_is_no_rule_about_periods():
     assert not moved_between_periods("Xét đơn chờ duyệt.", echo)
     assert moved_between_periods("Phiếu trả lập sau ngày khóa sổ thì tính sang kỳ sau.", echo)
     assert moved_between_periods("Tính doanh số.", "Phiếu trả lập sau ngày 05 tháng sau thì trừ vào kỳ sau")
+    assert "Phiếu trả lập sau" in planner.both_ways_first("Phiếu trả lập sau ngày khóa sổ thì tính sang kỳ sau.", Look("web", "")) and not planner.both_ways_first("Xét đơn.", Look("web", ""))

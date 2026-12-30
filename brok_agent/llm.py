@@ -21,15 +21,16 @@ CONTEXT_HINTS = ("context", "maximum", "too long", "length", "ngữ cảnh")
 class Pace:
     """The gateway allows one key 20 requests a minute over all models and a number of tokens per calendar minute. How many V Pro gets
     changes: on 26/12/2026 more than 120,000, in the night of 28/12 only 40,000 to 60,000 for an hour while the other models still
-    answered, later more again. So nothing is counted here: a 429 closes that one model until the next minute."""
+    answered, later more again. So nothing is counted here: a 429 closes that one model for a while, longer each time, but no longer than
+    until the next minute. In round 2 the limit belongs to one task: 30 requests and 300,000 tokens a minute, 5 requests at once."""
 
     def __init__(self):
         self.closed_until: dict[str, float] = {}
         self.shut: set[str] = set()     # models whose daily quota is used up: a new task then needs one refusal to know, not three
 
-    def hit(self, model: str) -> None:
+    def hit(self, model: str, times: int = 1) -> None:
         now = time.time()
-        self.closed_until[model] = max(self.closed_until.get(model, 0.0), now - now % 60 + 60 + random.uniform(0.4, 1.0))
+        self.closed_until[model] = max(self.closed_until.get(model, 0.0), min(now - now % 60 + 60, now + 8 * times) + random.uniform(0.4, 1.0))
 
     def wait(self, model: str) -> float:
         return max(0.0, self.closed_until.get(model, 0.0) - time.time())
@@ -157,6 +158,10 @@ class LLM:
         self.config, self.clock, self.logger = config, clock, logger
         self.models = pick_models(models)
         # Retries are handled here so that they can see the clock and change model.
+        self.slots = asyncio.Semaphore(config.at_once)
+        # Whether answers arrive piece by piece. A connection that passes them on only when complete looks just like a stuck one: then
+        # silence means nothing, and every long answer would be given up. None until one of the two has been seen.
+        self.flowing: bool | None = None
         self.client = client or AsyncOpenAI(base_url=base_url, api_key=api_key, max_retries=0)
 
     def closed_for(self, role: str) -> float:
@@ -185,7 +190,7 @@ class LLM:
         """One answer from a model. `on_reply` sees every answer received, including a discarded one, so that the
         trajectory holds each response id. Gateway errors that outlast the retries surface under their own class. think_only: an
         answer whose reasoning used up all the room is returned empty instead of being asked for without reasoning."""
-        failures, limited, grown = 0, 0, False
+        failures, limited, grown, refused_since = 0, 0, False, 0.0
         pictures = any(isinstance(m.get("content"), list) for m in messages[-2:])     # reading pictures takes longer to start
         while True:
             if self.clock.left() < 8:
@@ -201,35 +206,42 @@ class LLM:
                 await asyncio.sleep(pause)
             started = time.monotonic()
             try:
-                response = await self.answer(messages, body, self.config.stall_timeout if failures or pictures else self.config.first_word_timeout)
+                patience = self.config.call_timeout if self.flowing is False else self.config.stall_timeout if failures or pictures else self.config.first_word_timeout
+                response = await self.answer(messages, body, patience)
             except openai.RateLimitError as e:
                 limited += 1
-                PACE.hit(body["model"])
+                refused_since = refused_since or time.time()
+                PACE.hit(body["model"], limited)
                 self.logger.warning("gateway: hết lượt gọi trong phút này, lần %d: %s", limited, str(e)[:300])
                 name = body["model"]
                 if tell_busy and name not in PACE.shut:
                     raise Busy from e
-                if (limited >= 3 or name in PACE.shut) and await self.others_answer(name):
+                if (limited >= 3 and time.time() - refused_since >= self.config.refused_for or name in PACE.shut) and await self.others_answer(name):
                     PACE.shut.add(name)
                     PACE.closed_until.pop(name, None)
                     if (deputy := self.models.get(self.config.pro_fallback)) and name == self.models["pro"] != deputy:
                         self.logger.warning("gateway: %s hết hạn mức ngày, từ đây %s làm thay trong bài này", name, deputy)
                         self.models = {**self.models, "pro": deputy}
-                        limited = 0
+                        limited, refused_since = 0, 0.0
                         continue
                     self.logger.error("gateway: %s HẾT HẠN MỨC NGÀY (mô hình khác vẫn trả lời). Dừng bài này để không cháy bài; "
                                       "chờ hạn mức mở lại rồi chạy `track2 batch resume <mã batch>`", name)
                     raise
-                if limited >= 8:
+                if limited >= 8 and self.config.rerun:
                     raise
                 if self.clock.left() < PACE.wait(name) + 12:      # the pace of the minute, not a failure: keep what has been done
                     raise OutOfTime from e
                 continue
             except RETRYABLE as e:
+                if isinstance(e, openai.APITimeoutError) and self.flowing is None and time.monotonic() - started < 0.6 * self.config.call_timeout:
+                    self.logger.warning("gateway: chưa thấy câu trả lời nào về từng đoạn, từ đây chờ tới khi trả lời xong")
+                    self.flowing = False
+                    failures += 1       # the same model again: it may have been working all the time
+                    continue
                 failures += getattr(e, "asked", 1)
                 wait = 0.0 if isinstance(e, openai.APITimeoutError) else self.wait_before_retry(e, failures)
                 self.logger.warning("gateway: %s, lần %d", type(e).__name__, failures)
-                if failures >= 8 or self.clock.left() < wait + 30:
+                if failures >= 8 and self.config.rerun or self.clock.left() < wait + 30:
                     raise
                 await asyncio.sleep(wait)
                 if isinstance(e, openai.APITimeoutError) and time.monotonic() - started > 0.6 * self.config.call_timeout:
@@ -263,7 +275,8 @@ class LLM:
             if name == refused:
                 continue
             try:
-                await self.client.chat.completions.create(model=name, messages=[{"role": "user", "content": "ok"}], max_tokens=1, timeout=10)
+                async with self.slots:
+                    await self.client.chat.completions.create(model=name, messages=[{"role": "user", "content": "ok"}], max_tokens=1, timeout=10)
                 return True
             except openai.APIError:
                 continue
@@ -294,7 +307,8 @@ class LLM:
             try:
                 winner = await asyncio.wait_for(begun(), self.config.hedge_after)
             except TimeoutError:
-                ask()
+                if not self.slots.locked() and self.flowing is not False:
+                    ask()
                 winner = await begun()
             try:
                 return await (winner or attempts[0])
@@ -312,22 +326,33 @@ class LLM:
     async def collect(self, messages: list[dict], body: dict, first_word: float, answer: Assembled) -> Assembled:
         """Read a streamed answer. Streaming shows early that a request is stuck in the gateway's queue, which happens
         now and then and would otherwise cost the whole call timeout."""
+        async with self.slots:
+            return await self.stream(messages, body, first_word, answer)
+
+    async def stream(self, messages: list[dict], body: dict, first_word: float, answer: Assembled) -> Assembled:
         silent = httpx.Request("POST", "http://gateway")
         room = max(5.0, min(self.config.call_timeout, self.clock.left() - 3))
         try:
             loop = asyncio.get_running_loop()
-            begin = loop.time()
-            end = begin + room
+            begin = last = loop.time()
+            end, moments = begin + room, 0
             async with asyncio.timeout(min(room, first_word)) as limit:
                 stream = await self.client.chat.completions.create(messages=messages, timeout=room, **body)
                 async for chunk in stream:
-                    limit.reschedule(min(end, loop.time() + self.config.stall_timeout))
-                    answer.waited = answer.waited or max(0.01, loop.time() - begin)
+                    now = loop.time()
+                    limit.reschedule(min(end, now + (room if self.flowing is False else self.config.stall_timeout)))
+                    answer.waited = answer.waited or max(0.01, now - begin)
                     answer.add(chunk)
+                    moments += now - last > 0.02
+                    last = now
         except TimeoutError as e:
             raise openai.APITimeoutError(silent) from e
         except httpx.HTTPError as e:        # the connection broke in the middle of an answer
             raise openai.APIConnectionError(request=silent) from e
+        if moments >= 5:
+            self.flowing = True
+        elif moments <= 2 and last - begin > 3 and getattr(answer.usage, "completion_tokens", 0) >= 100:
+            self.flowing = False
         if not answer.finish_reason:
             raise openai.APIConnectionError(message="câu trả lời bị ngắt giữa chừng", request=silent)
         return answer

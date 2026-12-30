@@ -720,16 +720,61 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 - **Đã sửa:** `brok.rows` tự in cảnh báo khi danh sách còn trang sau và chỉ sang `brok.all_rows`; lời dặn cũng ghi rõ. Dừng lần chạy đầu ở bài 8 và chạy lại `b0008` từ đầu bằng bản đã sửa.
 - **Cách né:** công cụ trả về một phần dữ liệu thì phải tự nói ra, không trông vào việc mô hình nhớ.
 
-## Đóng gói vòng 2
+### 130. Dừng batch mà tiến trình con vẫn chạy và ghi tiếp (30/12/2026) · Đã sửa
 
-### 140. Câu trả lời chỉ về khi đã xong thì agent bỏ hết câu dài (30/12/2026) · Đã sửa ở bản 2.0
+- **Chuyện gì:** dừng `track2 batch run` để chạy lại, nhưng `harbor run` do nó mở vẫn sống và ghi thêm một bài vào thư mục của lần chạy mới. Thấy ngay nên bỏ cả hai, chạy lại từ đầu; không tệp nào của lần cũ lẫn vào batch.
+- **Cách né:** dừng cả `track2 batch` lẫn `harbor run`, kiểm lại không còn tiến trình nào rồi mới bắt đầu lần mới. Tín hiệu Ctrl+C không có tác dụng với tiến trình chạy nền.
 
-- **Chuyện gì:** hướng dẫn vòng 2 cho biết agent đi qua một kết nối mô hình có lọc đường dẫn. Chạy thử image với cổng giả lập gom cả câu trả lời rồi mới gửi (21 giây): agent coi im lặng là treo, hỏi lại và đổi mô hình liên tục.
-- **Nguyên nhân:** mức chờ 18 và 25 giây dựa trên việc cổng vòng 1 gửi từng đoạn.
-- **Đã sửa:** agent tự nhận ra câu trả lời có về từng đoạn hay không; không thì chờ đủ 100 giây và không hỏi trùng.
-- **Lần sau:** chưa biết cổng vòng 2 có gửi từng đoạn không. Đừng coi thói quen của cổng vòng 1 là chắc chắn.
+### 131. Vòng 2 chạy theo điều kiện khác vòng 1 (30/12/2026) · Đã đổi, đã chạy thử 12 bài
 
-### 141. Image phải giống ZIP từng file (30/12/2026) · Đã tránh
+- **Khác gì:** lỗi cổng và hết giờ không được chạy lại; mỗi bài có hạn mức riêng 30 lượt, 300.000 token mỗi phút và 5 lượt cùng lúc; bài màn hình làm bằng đường khác thì bị loại.
+- **Đã đổi:** V Pro thao tác lại ở mọi bài như bản được 95,8. Tối đa 4 lượt gọi cùng lúc. Lỗi cổng thì chờ và gọi lại đến khi hết giờ, không dừng bài; nếu không gọi được nữa thì giữ kết quả đang có. Bài màn hình không còn lệnh shell, script chỉ được tính toán và đọc, ghi tệp của đề.
+- **Khi chạy batch vòng 1** thì thêm `--ak rerun=true` để lỗi cổng báo ra và `batch resume` chạy lại được.
+
+### 132. Tưởng câu trả lời luôn về từng đoạn (30/12/2026) · Đã sửa, mới thử với cổng giả lập
+
+- **Chuyện gì:** agent bỏ cuộc sau 18 đến 25 giây im lặng. Nếu đường nối của vòng 2 gom cả câu trả lời rồi mới gửi, mọi lượt suy nghĩ lâu của V Pro sẽ bị bỏ, và V Swift trả lời thay. Phát hiện khi thử image với một cổng giả lập kiểu đó.
+- **Đã sửa:** agent tự nhận ra câu trả lời có về từng đoạn hay không; không thì kiên nhẫn chờ và không hỏi lặp.
+
+### 133. V Flash loay hoay ở bài web khó đến hết giờ (30/12/2026) · Vòng 2 đã tránh
+
+- **Chuyện gì:** trong `b0008`, V Flash tính đúng rồi nhưng không tìm ra chỗ ghi trên phần mềm, xem lại cùng một trang nhiều lần, hết giờ mà chưa ghi gì.
+- **Cách né:** vài bài thử đúng chưa đủ để kết luận mô hình nhỏ thay được mô hình lớn. Vòng 2 không phải tiết kiệm V Pro nên V Pro thao tác lại.
+
+### 134. Bấm "Từ chối" trong khi định bấm "Duyệt" (30/12/2026) · Đã sửa, chạy lại đúng 1 lần
+
+- **Chuyện gì:** ở một bài màn hình, V Pro vừa từ chối đơn thứ nhất xong thì dùng lại đúng tọa độ nút đó cho đơn thứ hai, dù ghi chú của chính nó viết "bấm Duyệt". Đơn đúng bị từ chối và phần mềm không cho sửa lại.
+- **Nguyên nhân:** agent chỉ kiểm mã lý do khi từ chối, chưa so tên nút dưới điểm bấm với tên nút trong ghi chú.
+- **Đã sửa:** trước cú bấm cuối, đọc chữ trên nút dưới điểm bấm. Ghi chú nói duyệt mà nút là từ chối (hoặc ngược lại) thì không bấm và đưa lại ảnh hiện tại.
+
+### 135. Không thấy form ghi vì nhiều trang gửi về cùng một địa chỉ (30/12/2026) · Đã sửa, chạy lại đúng 1 lần
+
+- **Chuyện gì:** phần xem trước trang web chỉ giữ một form cho mỗi địa chỉ nhận. Phần mềm có vài trang gửi về cùng một địa chỉ, nên form cần dùng không có trong danh sách và agent mất nhiều phút đi tìm.
+- **Đã sửa:** form khác trường thì liệt kê riêng, kèm tên trang chứa nó.
+
+### 136. Nén hội thoại quá sớm và nén cả khi sắp hết giờ (30/12/2026) · Đã sửa, chạy lại đúng 1 lần
+
+- **Chuyện gì:** ngưỡng nén 20.000 token đặt cho hạn mức mỗi phút của vòng 1. Dữ kiện bị tóm tắt rơi mất nên agent phải tra lại; một bài hết giờ khi đang nén, chưa kịp ghi tệp kết quả.
+- **Đã sửa:** nâng ngưỡng lên 32.000 token, và không nén khi còn dưới 90 giây.
+
+### 137. Quy tắc dồn khoản sang kỳ sau chỉ được nhắc lúc kết thúc (30/12/2026) · Đã sửa, chạy lại đúng 1 lần
+
+- **Chuyện gì:** câu hỏi kiểm tra ở mục 125 chỉ hiện khi agent gọi kết thúc. Bài làm chậm thì đến lúc đó không còn giờ để tính lại, và lỗi cũ quay lại.
+- **Sửa lần một chưa đủ:** nhắc ngay trong lời mở đầu, nhưng kế hoạch lập trước đó chỉ ghi một chiều (khoản bị đẩy đi) và agent làm theo kế hoạch.
+- **Đã sửa:** đưa lời nhắc vào cả lúc lập kế hoạch; lúc kết thúc vẫn hỏi lại.
+
+### 138. Bản chép bài mẫu để chạy thử bị thiếu tệp (30/12/2026) · Đã sửa
+
+- **Chuyện gì:** một bài mẫu được 0 điểm vì tệp đính kèm trong thư trả về 404. Tệp đó có trong bộ kit, nhưng bản chép để chạy thử lại thiếu. Lỗi ở cách chạy thử, không phải ở agent.
+- **Cách né:** chép bài mẫu xong thì so danh sách tệp với bản gốc rồi mới chạy. Điểm thấp bất thường thì xem môi trường trước khi sửa agent.
+
+### 139. Đọc trước 600 trang nhưng lại là các trang cũ nhất (30/12/2026) · Đã sửa, chạy lại đúng 1 lần
+
+- **Chuyện gì:** danh sách có hơn 2.600 đơn, phần đọc trước lấy 120 đơn đầu rồi thêm vài trăm đơn theo thứ tự không liên quan tới đề. Các đơn của tháng được hỏi thì thiếu, agent mất khoảng 3 phút tải lại từng nhóm và hội thoại bị nén giữa chừng.
+- **Đã sửa:** dòng nào có tháng nêu trong đề (và tháng liền trước) thì mở trang chi tiết trước.
+
+
+### 140. Image phải giống ZIP từng file (30/12/2026) · Đã tránh
 
 - **Chuyện gì:** Python tự tạo `__pycache__` khi chạy, và Docker mặc định thêm một phần "attestation" vào image xuất ra, dễ làm lệch yêu cầu "khớp từng file" và "đúng 1 image".
 - **Đã tránh:** đóng gói chỉ bằng `packaging/pack.py`: lấy mã từ một commit, dựng image với `--provenance=false --sbom=false`, so mã băm từng file, chạy phép thử mục 7, rồi mới tính sha256.

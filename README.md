@@ -1,6 +1,6 @@
 # Brok Assistant: AI agent xử lý office tasks
 
-**Official Agent version 1.0 (v1.0)** · bản cập nhật 1.7 (30/12/2026)
+**Official Agent version 1.0 (v1.0)** · bản cập nhật 2.0 cho Vòng 2 (31/12/2026)
 
 A bilingual (Vietnamese–English) AI agent that plans, executes and checks office tasks, built for VNPT AI Hackathon 2026, Track 2: The Builder.
 
@@ -27,7 +27,7 @@ python <thư mục repo>/scripts/summary.py jobs/thu1
 Chạy cả 100 bài rồi đóng gói để nộp:
 
 ```bash
-track2 batch run --batch-id b0004 --agent-import-path brok_agent.agent:BrokAgent -n 1
+track2 batch run --batch-id b0004 --agent-import-path brok_agent.agent:BrokAgent -n 1 --ak rerun=true
 track2 submit pack b0004
 ```
 
@@ -47,6 +47,17 @@ python -m pytest
 ## Đã thử đến đâu
 
 **Điểm trên cổng nộp bài:** batch `b0001`, bản 1.0, được **80,3**; batch `b0002`, bản 1.1, được **85,5** (8 giờ 50 phút, 36,6 triệu token); batch `b0004`, bản 1.3, được **90,3** (8 giờ 54 phút, 41 triệu token, 9 bài hết giờ); batch `b0005`, bản 1.4, được **92,9** (8 giờ 20 phút, 3 bài hết giờ); batch `b0006`, bản 1.6, được **95,8** (8 giờ 46 phút, 1 bài hết giờ). Batch `b0003`, bản 1.2, dừng ở bài 78 vì V Pro hết hạn mức ngày, không nộp.
+
+### Bản 2.0 cho Vòng 2 (31/12/2026)
+
+Làm lại theo hướng dẫn nộp bài Vòng 2, chi tiết ở mục 130–139 trong `nhat-ky.md`:
+
+- **V Pro làm chính ở mọi bài:** lập kế hoạch, thao tác, quyết định và rà soát, như bản 1.6. V Flash đọc trang, đọc ảnh quét, tóm tắt và làm thay khi V Pro bị từ chối liên tục. V Swift đọc tên nút dưới điểm sắp bấm.
+- **Vòng 2 không chạy lại bài lỗi:** gặp lỗi cổng thì agent chờ rồi gọi lại đến khi hết giờ, giữ kết quả đang có. Tối đa 4 lượt gọi cùng lúc. Chạy batch kiểu Vòng 1 thì thêm `--ak rerun=true` để lỗi cổng báo ra và `resume` được.
+- **Bài màn hình chỉ làm qua màn hình:** không có lệnh shell; script chỉ được tính toán và đọc, ghi tệp của đề.
+- **Sửa lỗi:** chặn bấm "Từ chối" khi định bấm "Duyệt", thấy đủ form ghi của phần mềm, không nén hội thoại lúc sắp hết giờ, nhắc quy tắc dồn khoản từ đầu.
+
+Chạy thử chiều 30/12 bằng mô hình thật, 12 bài, từng bài một. Lượt đầu 8 bài đúng, 4 bài sai; một trong bốn bài sai là do bản chép bài mẫu bị thiếu tệp. Sửa xong thì chạy lại 4 bài đó, mỗi bài đúng một lần (bài doanh số phải sửa hai lần). Bài mẫu có chấm được 1.0 ở cả 5 bài; bài công khai không có chấm điểm ở máy đội nên so với kết quả đã soát. Buổi thử này khóa của đội bị giới hạn lượt gọi chặt hơn Vòng 2, nên thời gian đo được dài hơn. **Chưa chạy cả 100 bài và chưa đo độ ổn định qua 3 lần.**
 
 ### Bản 1.7 (30/12/2026)
 

@@ -361,7 +361,7 @@ def few(fields):
     """An editable grid has one field per row: two of a kind are enough to show how the others are named."""
     kinds, out = {}, []
     for field in fields:
-        kind = re.sub(r"\d+", "0", field.partition("=")[0])
+        kind = re.sub(r"\d+", "0", re.sub(r"\[[^\]]*\]", "[...]", field.partition("=")[0]))
         kinds[kind] = kinds.get(kind, 0) + 1
         if kinds[kind] <= 2:
             out.append(field)
@@ -622,6 +622,15 @@ def url_origin(url):
     return "{0.scheme}://{0.netloc}".format(urllib.parse.urlsplit(url))
 
 
+def periods(text):
+    """How the months the statement names, and the month before each, are written in a list: 2026-09, 09/2026."""
+    named = {(int(y), int(m)) for m, y in re.findall(r"(?<!\d)(0?[1-9]|1[0-2])\s*/\s*(20\d\d)(?!\d)", text)}
+    named |= {(int(y), int(m)) for y, m in re.findall(r"(?<!\d)(20\d\d)-(0[1-9]|1[0-2])(?!\d)", text)}
+    named |= {(int(y), int(m)) for m, y in re.findall(r"tháng\s+(\d{1,2})\s+năm\s+(20\d\d)", text, re.I) if 1 <= int(m) <= 12}
+    named |= {(y - 1, 12) if m == 1 else (y, m - 1) for y, m in named}
+    return re.compile("|".join(f"{y}-{m:02d}|(?<!\\d)0?{m}/{y}" for y, m in sorted(named))) if named else None
+
+
 class Overview:
     """Reads a business web app once (GET only) so that the model does not have to discover it page by page."""
 
@@ -629,9 +638,11 @@ class Overview:
         self.asked, self.hot, self.shown = list(dict.fromkeys(CODE.findall(EXAMPLE.sub(" ", instruction)))), [], []
         self.addresses, self.known = {}, {}
         self.instruction, self.attachments, self.partly = unicodedata.normalize("NFC", instruction).casefold(), "", False
+        self.periods = periods(self.instruction)
         self.start, self.end, self.left = absolute(start), time.monotonic() + seconds, max_pages
         self.origin = url_origin(self.start)
         self.pages, self.tables, self.data, self.files, self.posts, self.missed, self.scripts = {}, {}, {}, {}, {}, {}, []
+        self.forms_seen = set()
         (SITE / "files").mkdir(parents=True, exist_ok=True)
 
     def many(self, urls):
@@ -661,7 +672,7 @@ class Overview:
     def crawl(self):
         queue, seen, variants, later = [self.start], {self.start}, {}, []
         while (queue or later) and time.monotonic() < self.end and self.left > 0:
-            if not queue:       # everything else is read: now the rest of the long lists, open records first, then the last ones listed
+            if not queue:       # everything else is read: now the rest of the long lists, those of the months asked about first, then open records, then the last ones listed
                 later.sort(key=lambda x: (x[0], x[1]))
                 queue, later = [link for *_, link in later[:40]], later[40:]
             batch, queue = queue[:40], queue[40:]
@@ -680,7 +691,13 @@ class Overview:
                 for form in view.forms:
                     if form["method"] == "POST":
                         shape = re.sub(r"(?<=/)[^/]*\d[^/]*", "{mã}", form["action"] or urllib.parse.urlsplit(url).path)
-                        self.posts.setdefault(shape, "; ".join(re.sub(r"='[^']*' \((?=hidden)", "=... (", f)[:300] for f in few(form["fields"])) or "không có trường")
+                        told = "; ".join(re.sub(r"='(?![a-z_-]{1,24}')[^']*' \((?=hidden)", "=... (", f)[:300] for f in few(form["fields"])) or "không có trường"
+                        # One address may take the forms of several pages, told apart by their fields only.
+                        names = sorted({re.sub(r"\[.*|\d+", "", f.partition("=")[0].partition(" (")[0]) for f in form["fields"]})
+                        if (shape, *names) not in self.forms_seen and len(self.forms_seen) < 25:
+                            self.forms_seen.add((shape, *names))
+                            page = re.sub(r"^https?://[^/]+", "", url)
+                            self.posts[shape if shape not in self.posts else f"{shape} (form ở trang {page})"] = f"{told} [form ở trang {page}]"
                 self.scripts += [urllib.parse.urljoin(final, x) for x in re.findall(r"<script[^>]+src=[\"']([^\"']+)", source)]
                 rows = {}
                 for row in (row for table in view.tables for row in table):
@@ -696,7 +713,8 @@ class Overview:
                     seen.add(link)
                     self.learn_address(link)
                     if variants[shape] > 120:       # one long list must not use up the room of all others
-                        later.append((0 if OPEN_ROW.search(rows.get(link, "")) else 1, -len(seen), link))
+                        row = rows.get(link, "")
+                        later.append((-1 if self.periods and self.periods.search(row) else 0 if OPEN_ROW.search(row) else 1, -len(seen), link))
                     else:
                         queue.append(link)
         for link in queue + [link for *_, link in later]:
