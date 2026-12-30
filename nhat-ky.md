@@ -779,3 +779,10 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 - **Chuyện gì:** Python tự tạo `__pycache__` khi chạy, và Docker mặc định thêm một phần "attestation" vào image xuất ra, dễ làm lệch yêu cầu "khớp từng file" và "đúng 1 image".
 - **Đã tránh:** đóng gói chỉ bằng `packaging/pack.py`: lấy mã từ một commit, dựng image với `--provenance=false --sbom=false`, so mã băm từng file, chạy phép thử mục 7, rồi mới tính sha256.
 - **Lần sau:** không nén tay, không dựng lại image sau khi đã tính sha256 (dựng lại thì mã đổi).
+
+### 141. Không xóa được nhánh GitHub từ máy đám mây, và bản sao lưu đầu tiên bị hỏng (30/12/2026) · Đã sửa phần sao lưu
+
+- **Chuyện gì:** lệnh xóa nhánh bị ngắt, gọi qua API thì bị từ chối (403). Trước đó, `git bundle verify` báo ổn nhưng thử khôi phục thì thiếu dữ liệu.
+- **Nguyên nhân:** máy đám mây không được phép xóa nhánh (giống lỗi đẩy tag ở mục 16). Bản sao lưu hỏng vì repo trên máy chỉ có một phần lịch sử.
+- **Đã sửa:** tải đủ lịch sử (`git fetch --unshallow`), tạo lại và thử khôi phục thành công cả ba nhánh.
+- **Lần sau:** xóa nhánh trên trang GitHub. Bản sao lưu nào cũng phải thử khôi phục, không chỉ tin lệnh kiểm tra.
