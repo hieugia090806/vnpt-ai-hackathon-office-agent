@@ -722,14 +722,14 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 
 ## Đóng gói vòng 2
 
-### 134. Câu trả lời chỉ về khi đã xong thì agent bỏ hết câu dài (30/12/2026) · Đã có bản vá, chờ đưa vào bản cuối
+### 140. Câu trả lời chỉ về khi đã xong thì agent bỏ hết câu dài (30/12/2026) · Đã sửa ở bản 2.0
 
 - **Chuyện gì:** hướng dẫn vòng 2 cho biết agent đi qua một kết nối mô hình có lọc đường dẫn. Chạy thử image với cổng giả lập gom cả câu trả lời rồi mới gửi (21 giây): agent coi im lặng là treo, hỏi lại và đổi mô hình liên tục.
 - **Nguyên nhân:** mức chờ 18 và 25 giây dựa trên việc cổng vòng 1 gửi từng đoạn.
 - **Đã sửa:** agent tự nhận ra câu trả lời có về từng đoạn hay không; không thì chờ đủ 100 giây và không hỏi trùng.
 - **Lần sau:** chưa biết cổng vòng 2 có gửi từng đoạn không. Đừng coi thói quen của cổng vòng 1 là chắc chắn.
 
-### 135. Image phải giống ZIP từng file (30/12/2026) · Đã tránh
+### 141. Image phải giống ZIP từng file (30/12/2026) · Đã tránh
 
 - **Chuyện gì:** Python tự tạo `__pycache__` khi chạy, và Docker mặc định thêm một phần "attestation" vào image xuất ra, dễ làm lệch yêu cầu "khớp từng file" và "đúng 1 image".
 - **Đã tránh:** đóng gói chỉ bằng `packaging/pack.py`: lấy mã từ một commit, dựng image với `--provenance=false --sbom=false`, so mã băm từng file, chạy phép thử mục 7, rồi mới tính sha256.
