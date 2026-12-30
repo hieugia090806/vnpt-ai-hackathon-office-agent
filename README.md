@@ -50,7 +50,7 @@ python -m pytest
 
 ### Bản 1.7 (30/12/2026)
 
-Hai thay đổi, chi tiết ở mục 120–128 trong `nhat-ky.md`:
+Hai thay đổi, chi tiết ở mục 120–129 trong `nhat-ky.md`:
 
 - **Sửa lỗi:** năm bài làm sai mới của `b0006` và lỗi cộng thiếu khoản dồn từ kỳ trước. Mỗi bài đã chạy lại bằng V Pro và đúng một lần.
 - **Chia lại việc cho ba mô hình:** V Pro vẫn lập kế hoạch, quyết định và rà soát ở mọi bài, và tự thao tác ở bài màn hình. Ở bài web và bài tệp, V Flash (có bật suy luận) làm các bước thao tác. Khi V Pro hết hạn mức ngày, V Flash làm thay để bài không dừng giữa chừng.

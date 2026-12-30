@@ -490,6 +490,18 @@ def test_a_page_number_past_the_end_gives_nothing(monkeypatch):
     assert brok.all_rows("/kho") == brok.all_rows("/kho?ma=A") == want
 
 
+def test_the_first_page_of_a_long_list_says_so_once(monkeypatch, capsys):
+    lines = "".join(f"<tr><td>H{n}</td></tr>" for n in range(12))
+    more = {"on": "<a href='/kho?trang=2'>2</a>"}
+    monkeypatch.setattr(brok, "fetch", lambda url, **_: (200, url, "text/html", f"<table><tr><th>Mã</th></tr>{lines}</table>{more['on']}".encode()))
+    brok.LAST_ROWS.clear(), brok.TOLD.clear()
+    assert len(brok.rows("/kho")) == len(brok.rows("/kho")) == 12
+    assert capsys.readouterr().out.count("TRANG ĐẦU") == 1
+    more["on"] = ""
+    brok.rows("/hang"), brok.rows("/kho?trang=1"), brok.all_rows("/khac")
+    assert not capsys.readouterr().out
+
+
 def test_sample_answers_and_short_codes():
     view = brok.Overview("http://127.0.0.1:9/", instruction='Xử lý đề nghị DN-7001. Ghi ```json\n{"DN-0123": "MA"}``` (vd. DN-0999)')
     assert view.asked == ["DN-7001"]

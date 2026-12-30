@@ -713,3 +713,9 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 
 - **Chuyện gì:** chạy thử một bài màn hình song song với một bài khác: cổng từ chối 7 lần, bài hết giờ khi còn một lần bấm. Chạy lại một mình thì đúng, nhưng mất 545 giây và vẫn bị từ chối 10 lần, vì V Pro lúc này được ít lượt mỗi phút.
 - **Cách né:** luôn chạy từng bài một (`-n 1`), kể cả khi chạy thử. Bài màn hình còn sát giờ, là việc cần tối ưu tiếp ở vòng 2.
+
+### 129. Đọc trang đầu của danh sách dài mà tưởng đã đọc hết (30/12/2026) · Đã sửa, đang kiểm trong batch
+
+- **Chuyện gì:** ở bài thứ tư của lần chạy `b0008` đầu tiên, V Flash lọc trên kết quả của `brok.rows`, vốn chỉ trả 50 dòng của trang đầu. Nó kết luận "không có chứng từ nào sau ngày chốt" rồi ghi thừa bốn điều chỉnh. V Pro rà lại cũng không thấy, vì kết quả in ra không nói là còn trang sau.
+- **Đã sửa:** `brok.rows` tự in cảnh báo khi danh sách còn trang sau và chỉ sang `brok.all_rows`; lời dặn cũng ghi rõ. Dừng lần chạy đầu ở bài 8 và chạy lại `b0008` từ đầu bằng bản đã sửa.
+- **Cách né:** công cụ trả về một phần dữ liệu thì phải tự nói ra, không trông vào việc mô hình nhớ.

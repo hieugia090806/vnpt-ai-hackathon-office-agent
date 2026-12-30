@@ -548,7 +548,7 @@ def tables(url):
     return compact(get(url)).tables
 
 
-def rows(url, fresh=False):
+def rows(url, fresh=False, whole=False):
     """For scripts of the model: the table lines of a page as dicts {column title: cell text}, links as their text only.
     Pages read at the start come from the saved copy; fresh=True asks the site again."""
     path = site_key(url)
@@ -569,17 +569,31 @@ def rows(url, fresh=False):
         LAST_ROWS[base, n] = "end"
         return []
     LAST_ROWS[base, n] = out
+    if not number and not whole and len(out) > 9 and path not in TOLD:
+        TOLD.add(path)
+        if pager(url):
+            print(f"[CHÚ Ý: brok.rows({path!r}) chỉ trả {len(out)} dòng của TRANG ĐẦU, danh sách còn các trang sau. Lọc, đếm, cộng hay "
+                  f"kết luận \"không có\" trên phần này là SAI. Dùng brok.all_rows(url), kèm bộ lọc trong đường dẫn nếu có.]")
     return out
 
 
 PAGE_NUMBER = re.compile(r"[?&](trang|page|p|pg)=(\d+)")
 LAST_ROWS = {}
+TOLD = set()
+
+
+def pager(url):
+    """The link of a list to one of its other pages, if it has any."""
+    try:
+        return PAGE_NUMBER.search(html.unescape(" ".join(re.findall(r"href=[\"']?([^\"' >]+)", get(url)))))
+    except Exception:       # only a remark depends on it when rows() asks
+        return None
 
 
 def all_rows(url, fresh=False):
     """rows() of a list that runs over several pages, every page once. Filters in the address are kept."""
-    first = rows(url, fresh)
-    links = PAGE_NUMBER.search(html.unescape(" ".join(re.findall(r"href=[\"']?([^\"' >]+)", get(url)))))
+    first = rows(url, fresh, whole=True)
+    links = pager(url)
     if not links or PAGE_NUMBER.search(site_key(url)):
         return first
     out, n = list(first), 2
