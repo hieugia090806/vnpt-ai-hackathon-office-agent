@@ -21,6 +21,14 @@ RUN_PYTHON = {"name": "run_python", "description": "Chạy một script Python 3
                   "timeout_sec": {"type": "integer", "description": "mặc định 60, tối đa 90"}}}}
 
 
+# A screen task may be done only through pictures of the screen, mouse and keyboard; the organisers remove a team that finds another way in.
+# So a script there may compute and handle the files of the task, and nothing else: no network, no other programs, no look at the machine.
+AROUND_THE_SCREEN = re.compile(r"gui\.local|\.local\b|localhost|127\.0\.0\.1|\.gui_token|\bxdotool\b|\bimport\s+-window|\bDISPLAY\b|subprocess|os\.(?:system|popen|exec|spawn|walk|listdir|scandir)"
+                               r"|\bsocket\b|urllib|requests\b|http\.client|httpx|sqlite|psutil|ctypes|importlib|__import__|\bglob\b|\bbrok\.(?:sh|fetch|get|page|rows|all_rows|tables|site)\b", re.I)
+ABSOLUTE = re.compile(r"(?<=['\"])/(?:app|tmp|srv|opt|var|etc|home|root|usr|proc|data|mnt|run|dev|sys|lib)\b[\w./-]*|open\(\s*['\"](/[^'\"]*)")
+OPEN_TO_SCREEN_TASKS = ("/app/files", "/app/output", f"{HOME}/work", f"{HOME}/img")
+
+
 def writes_to_site(code: str) -> bool:
     return bool(LOCAL_HOST.search(code) and WRITES.search(code))
 
@@ -43,8 +51,9 @@ async def _run(box: Container, state: State, inner: str, seconds) -> ToolResult:
 def _refuse(state: State, code: str) -> ToolResult | None:
     if state.kind == "web" and writes_to_site(code):
         return ToolResult("Không chạy: gửi dữ liệu lên phần mềm chỉ được làm bằng http_request, để tránh gửi trùng. Script chỉ dùng để đọc.", ok=False)
-    if state.kind == "screen" and re.search(r"gui\.local|\.gui_token|\bxdotool\b|\bimport\s+-window", code):
-        return ToolResult("Không chạy: mọi việc với màn hình chỉ làm bằng công cụ gui (point thang 0-1000), kể cả mở tài liệu có liên kết trên phần mềm. curl không vào được phần mềm.", ok=False)
+    if state.kind == "screen" and (AROUND_THE_SCREEN.search(code) or any(not (m[1] or m[0]).startswith(OPEN_TO_SCREEN_TASKS) for m in ABSOLUTE.finditer(code))):
+        return ToolResult("Không chạy: bài này chỉ được làm qua màn hình, bằng công cụ gui (point thang 0-1000), kể cả mở tài liệu có liên kết trên phần mềm. "
+                          "run_python ở đây chỉ để tính toán và đọc, ghi tệp trong /app/files, /app/output.", ok=False)
     return None
 
 

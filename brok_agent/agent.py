@@ -21,6 +21,7 @@ from .compare import wrong_comparisons
 from .config import Clock, Config
 from .conversation import Conversation, image_message
 from .llm import LLM, Busy, ContextTooLong, OutOfTime, Reply, parse_arguments
+from .planner import moved_between_periods
 from .prompts import load
 from .tools import only_looks, run_tool, schemas
 from .tools.base import HELPER, HELPER_SOURCE, HOME, Container, State, ToolResult
@@ -39,16 +40,6 @@ STARING = ("\n[{n} bước liền chỉ để soi ảnh. Còn nhiều chỗ cầ
 ENOUGH = ("KHÔNG chạy: đã soi ảnh quá nhiều lần liền. Ghi ngay tệp kết quả hoặc làm bước tiếp theo bằng những gì đã đọc được; chỗ còn nghi thì chọn cách đọc hợp lý nhất.")
 MISCOMPARED = ("[SO SÁNH SAI: bạn viết {wrong}, nhưng tính bằng mã thì không đúng (ngày đọc theo thứ tự ngày, tháng, năm). Xét lại mọi kết luận dựa vào phép so sánh này, "
                "kể cả đối tượng khác cùng kiểu, sửa tệp kết quả nếu đã ghi, rồi mới làm tiếp. Nếu đó chỉ là cách viết tắt và kết luận vẫn đúng thì gọi lại như cũ.]")
-SHIFTS = re.compile(r"[^.;\n]{0,160}(?:(?:lập|tạo|phát sinh|nhận|ghi)[^.;\n]{0,40} sau (?:ngày |khi |hạn )?(?:chốt|khóa|khoá)"
-                    r"|(?:chuyển|tính|trừ|hạch toán|ghi|cộng)(?: nhận)? (?:sang|vào|qua) (?:kỳ|tháng) (?:sau|kế|tiếp|chứa|lập|phát sinh))[^.;\n]{0,160}", re.I)
-ECHO = re.compile(r"hệ quả|đổi nhóm|trả hàng tháng sau|nếu [^.;]{0,20}có|không có|điều chuyển", re.I)       # the words of our own planning prompt, not of a rule
-
-
-def moved_between_periods(sources: str, plan: str) -> re.Match | None:
-    """The rule that moves amounts to another period. The plan counts only when it is not just repeating the prompt it was written from."""
-    return SHIFTS.search(sources) or next((m for m in SHIFTS.finditer(plan) if not ECHO.search(m.group(0))), None)
-
-
 BOTH_WAYS = ("Chưa kết thúc: quy ước có điều khoản làm một khoản đổi kỳ (\"{rule}\"). Hãy chứng minh bằng số rằng chiều DỒN VÀO đã nằm trong kết quả. "
              "Bằng một script duyệt TOÀN BỘ danh sách khoản đó, không chỉ khoản gắn với đơn hay chứng từ của kỳ được hỏi, rồi in hai danh sách cho từng kỳ có trong câu hỏi: "
              "(1) khoản của kỳ này bị đẩy sang kỳ khác; (2) khoản của kỳ TRƯỚC, lập sau ngày chốt của kỳ trước, rơi vào kỳ này. "
@@ -163,6 +154,9 @@ class Run:
         except openai.APIError as e:
             # Surface it under its own class so that the kit can rerun the task, unless only the last touches were missing.
             self.ended = f"lỗi gateway {type(e).__name__}"
+            if not self.config.rerun:       # what has been done so far is all that will be marked
+                self.logger.error("dừng vì lỗi gateway %s, giữ kết quả đang có", type(e).__name__)
+                return
             acted = self.state.kind == "files" or self.state.ledger      # a report alone is not the work when the task is in an app
             # Out of quota always surfaces: only then does `track2 batch resume` run the task again.
             if isinstance(e, openai.RateLimitError) or self.clock.elapsed < self.config.soft_deadline or not self.outputs or not acted:
@@ -172,6 +166,11 @@ class Run:
         except asyncio.CancelledError:
             self.ended = "bị ngắt"
             raise
+        except Exception as e:
+            self.ended = f"lỗi {type(e).__name__}"
+            if self.config.rerun:
+                raise
+            self.logger.exception("dừng vì lỗi của agent, giữ kết quả đang có")
         finally:
             work.cancel()
 
@@ -185,6 +184,7 @@ class Run:
         self.plan = await planner.make_plan(self.llm, self.instruction, self.seen, self.recorder("plan"))
         self.outputs = planner.expected_outputs(self.instruction)
         first = f"# Đề bài\n{self.instruction}\n\n# Kế hoạch\n{self.plan.text()}\n\n# Xem trước máy làm việc\n{self.seen.text}"
+        first += planner.both_ways_first(self.instruction, self.seen, self.plan.text())      # told at the start, asked again at the end
         self.talk = Conversation(f"{load('system')}\n\n{load(kind)}",
                                  image_message(first, self.seen.images) if self.seen.images else {"role": "user", "content": first},
                                  keep_turns=self.config.keep_turns, keep_images=1 if kind == "screen" else self.config.keep_images)
@@ -270,7 +270,8 @@ class Run:
         choice = "required" if self.nudged else None
         careful = effort != "off" or choice
         for attempt in range(3):
-            await self.talk.compact(self.summarise, config.compact_at, force=attempt > 0)
+            if attempt or self.clock.left() > 90:       # near the end a summary costs seconds that the result file needs
+                await self.talk.compact(self.summarise, config.compact_at, force=attempt > 0)
             if role == "pro" and not careful and (spare := await self.spare_step()):
                 return spare
             try:

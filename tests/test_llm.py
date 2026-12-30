@@ -26,7 +26,7 @@ async def test_a_429_is_retried(make_llm):
 
 @pytest.mark.parametrize("kind, status", [(openai.InternalServerError, 503), (openai.RateLimitError, 429), (openai.APIConnectionError, 0)])
 async def test_lasting_gateway_errors_keep_their_class(make_llm, kind, status):
-    llm, _ = make_llm(*[gateway_error(kind, status) for _ in range(20)])
+    llm, _ = make_llm(*[gateway_error(kind, status) for _ in range(20)], config=Config(rerun=True))
     with pytest.raises(kind) as caught:
         await llm.call(ASK, role="swift")
     assert type(caught.value) is kind       # the kit compares exact class names
@@ -34,7 +34,7 @@ async def test_lasting_gateway_errors_keep_their_class(make_llm, kind, status):
 
 async def test_a_model_out_of_its_daily_quota_stops_the_task_early(make_llm):
     refused = [gateway_error(openai.RateLimitError, 429) for _ in range(3)]
-    llm, client = make_llm(*refused, answer("ok"), refused[0], answer("ok"), answer("xong"), config=Config(pro_fallback=""))
+    llm, client = make_llm(*refused, answer("ok"), refused[0], answer("ok"), answer("xong"), config=Config(pro_fallback="", refused_for=0))
     with pytest.raises(openai.RateLimitError):
         await llm.call(ASK, role="pro")
     assert [r["model"].endswith("v-pro") for r in client.requests] == [True, True, True, False]
@@ -47,11 +47,41 @@ async def test_a_model_out_of_its_daily_quota_stops_the_task_early(make_llm):
 
 async def test_flash_takes_over_once_pro_has_used_its_day(make_llm):
     refused = [gateway_error(openai.RateLimitError, 429) for _ in range(3)]
-    llm, client = make_llm(*refused, answer("ok"), answer("xong"), answer("tiếp"))
+    llm, client = make_llm(*refused, answer("ok"), answer("xong"), answer("tiếp"), config=Config(refused_for=0))
     assert (await llm.call(ASK, role="pro", effort="medium")).content == "xong" and (await llm.call(ASK, role="pro")).content == "tiếp"
     assert [r["model"].endswith("v-pro") for r in client.requests] == [True, True, True, False, False, False]
     assert "reasoning_effort" not in client.requests[4] and "v-flash" in client.requests[4]["model"]
     llm_module.PACE.shut.clear()
+
+
+async def test_errors_are_waited_out_when_nothing_is_run_again(make_llm):
+    llm, client = make_llm(*[gateway_error(openai.InternalServerError, 503) for _ in range(12)], answer("xong"))
+    assert (await llm.call(ASK, role="flash")).content == "xong" and len(client.requests) == 13
+    llm, client = make_llm(*[gateway_error(openai.RateLimitError, 429) for _ in range(12)], answer("xong"))
+    assert (await llm.call(ASK, role="flash")).content == "xong"
+
+
+async def test_never_more_requests_at_once_than_allowed(make_llm):
+    llm, _ = make_llm()
+    now, most = 0, 0
+
+    async def stream(*_):
+        nonlocal now, most
+        now, most = now + 1, max(most, now + 1)
+        await asyncio.wait({asyncio.get_running_loop().create_future()}, timeout=0.01)
+        now -= 1
+        found = llm_module.Assembled()
+        found.finish_reason = found.content = "stop"
+        return found
+
+    llm.stream = stream
+    await asyncio.gather(*(llm.call(ASK, role="flash") for _ in range(12)))
+    assert most == Config().at_once < 5
+
+
+def test_models_are_found_in_the_order_of_round_2():
+    names = [f"vnptai-hackathon-2026/{n}" for n in ("v-flash", "v-swift", "v-pro")]
+    assert llm_module.pick_models(names) == {"swift": names[1], "pro": names[2], "flash": names[0]}
 
 
 async def test_a_limit_shared_by_all_models_is_waited_out(make_llm):
@@ -120,6 +150,7 @@ def test_json_helpers():
 
 async def test_a_silent_gateway_is_given_up_early(make_llm):
     llm, client = make_llm(answer("xong"), config=Config(first_word_timeout=0.2, hedge_after=0.1))
+    llm.flowing = True
     create, asked = client.chat.completions.create, []
 
     async def slow_pro(**request):
@@ -173,3 +204,22 @@ async def test_a_refusal_closes_one_model_and_can_be_told_at_once(make_llm):
     with pytest.raises(llm_module.Busy):
         await llm.call(ASK, role="pro", tell_busy=True)
     assert llm.closed_for("pro") > 0 and llm.closed_for("flash") == 0
+
+
+async def test_answers_that_only_arrive_when_complete_are_waited_for(make_llm):
+    llm, client = make_llm(answer("xong"), answer("nữa"), config=Config(first_word_timeout=0.1, stall_timeout=0.1, hedge_after=0.05, call_timeout=5))
+    create, asked = client.chat.completions.create, []
+
+    async def late(**request):
+        asked.append((request["model"][-5:], request.get("reasoning_effort")))
+        try:
+            await asyncio.wait_for(asyncio.Event().wait(), 0.3)
+        except TimeoutError:
+            pass
+        return await create(**request)
+
+    client.chat.completions.create = late
+    assert (await llm.call(ASK, role="pro", effort="medium")).content == "xong"
+    assert (await llm.call(ASK, role="pro", effort="medium")).content == "nữa"
+    assert asked == [("v-pro", "medium")] * 4       # the first question and its twin, then one patient question each
+    assert llm.flowing is False

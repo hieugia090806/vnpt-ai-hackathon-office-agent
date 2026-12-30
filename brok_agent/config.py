@@ -29,15 +29,19 @@ class Config:
     token_cap_screen: int = 1_500_000
 
     # Models by role: "swift", "pro" or "flash", matched against the names in VNPTAI_MODELS.
-    # V Pro plans, decides (the gate, anything odd) and reviews everywhere. The steps in between took 24 of its 26 million tokens in
-    # b0006; on files and web pages V Flash with reasoning does them as well and faster. On a screen it ran out of time.
-    model_files: str = "flash"
-    model_web: str = "flash"
+    # In round 2 every task has its own 300,000 tokens a minute, so V Pro does the work again, as in b0006 (95.8). V Flash operating files
+    # and web pages (v1.7) was a way to live with V Pro's share of the day.
+    model_files: str = "pro"
+    model_web: str = "pro"
     model_screen: str = "pro"
-    pro_fallback: str = "flash"     # takes over V Pro's roles once its share of the day is used up; "" lets the error surface instead
+    pro_fallback: str = "flash"     # takes over V Pro's roles in this task once only V Pro has refused for `refused_for` seconds
+    refused_for: float = 100
+    at_once: int = 4                # requests under way; the gateway refuses the sixth
+    rerun: bool = False             # True for a batch of round 1, where the kit runs a task again after a gateway error: such errors then surface.
+                                    # In round 2 nothing is run again: wait and retry while there is time, then end with the state reached
     # Before the first decision a run only moves about and reads. Swift was tried here on 26/12/2026: faster per call, but it needed
     # many more calls and clicked carelessly.
-    look_web: str = "flash"
+    look_web: str = "pro"
     look_screen: str = "pro"
     model_spare: str = "flash"      # looks further while V Pro waits for its next minute; "" turns this off
     reasoning_spare: str = "low"
@@ -48,8 +52,8 @@ class Config:
     model_summary: str = "flash"
 
     # Reasoning for ordinary steps: "off", "low", "medium" or "xhigh". Flash and Swift only know on and off.
-    reasoning_files: str = "low"
-    reasoning_web: str = "low"
+    reasoning_files: str = "off"
+    reasoning_web: str = "off"
     reasoning_screen: str = "off"
     reasoning_plan: str = "medium"
     reasoning_plan_screen: str = "low"      # the rules can only be read later, on the screen; the time is needed there
@@ -62,7 +66,7 @@ class Config:
     max_tokens_reasoning: int = 12_000
 
     # Conversation size, in tokens, that triggers compaction. Swift and Pro take 64K, Flash 128K.
-    compact_at: int = 20_000     # V Pro has 53,300 tokens per minute: with 40,000 in every prompt it could answer once a minute
+    compact_at: int = 32_000     # 20,000 in round 1, for V Pro's 53,300 tokens a minute; what a summary leaves out is looked up again
     keep_turns: int = 6
     keep_images: int = 2            # newest messages that keep their pictures; a screenshot costs about 4,000 tokens
     tool_output_chars: int = 7000

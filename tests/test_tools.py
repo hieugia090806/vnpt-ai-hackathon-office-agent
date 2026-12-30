@@ -223,7 +223,12 @@ def test_points_are_scaled_to_the_screen():
 
 async def test_the_screen_is_used_only_through_the_gui_tool(box):
     refused = await use(box, State(Config(), kind="screen"), "run_command", command="xdotool mousemove 1 1 click 1")
-    assert not refused.ok and "gui" in refused.text
+    assert not refused.ok
+    state = State(Config(), kind="screen")
+    for code in ("import subprocess", "import sqlite3", "import brok; brok.get('/a')", "open('/srv/app.db','rb')", "import urllib.request", "import os; print(os.listdir('/'))"):
+        assert "gui" in (await use(box, state, "run_python", code=code)).text
+    assert (await use(box, state, "run_python", code="import json, datetime; print(open('/app/files/x').name if 0 else 5/2, '1/2')")).text.startswith("2.5")
+    assert not (await use(box, state, "read_document", paths=["/app/.gui_token"])).ok
 
 
 def test_slides_are_read_without_any_library(tmp_path):
@@ -490,6 +495,18 @@ def test_a_page_number_past_the_end_gives_nothing(monkeypatch):
     assert brok.all_rows("/kho") == brok.all_rows("/kho?ma=A") == want
 
 
+def test_forms_of_several_pages_that_post_to_one_address_are_all_told(tmp_path, monkeypatch):
+    grid = "".join(f"<input name='SL[K1/HANG-{c}]'>" for c in "ABCDE")
+    pages = {"/erp": "<a href='/erp?m=don'>Đơn</a><a href='/erp?m=ton'>Tồn</a>",
+             "/erp?m=don": "<form method=post action=/erp><input type=hidden name=m value=don><input type=hidden name=csrf value=ab12cd><input name=GHI_CHU></form>",
+             "/erp?m=ton": f"<form method=post action=/erp><input type=hidden name=m value=ton>{grid}<input name=SO_PHIEU></form>"}
+    monkeypatch.setattr(brok, "SITE", tmp_path / "site")
+    monkeypatch.setattr(brok, "fetch", lambda url, **_: (200, url, "text/html", pages[url.removeprefix("http://shop.local")].encode()))
+    text = brok.overview("http://shop.local/erp", instruction="")
+    told = text[text.index("Thao tác ghi"):text.index("Thao tác ghi") + 700]
+    assert "m='don'" in told and "m='ton'" in told and "SO_PHIEU" in told and "ab12cd" not in told and "3 trường nữa kiểu SL[...]" in told
+
+
 def test_the_first_page_of_a_long_list_says_so_once(monkeypatch, capsys):
     lines = "".join(f"<tr><td>H{n}</td></tr>" for n in range(12))
     more = {"on": "<a href='/kho?trang=2'>2</a>"}
@@ -628,6 +645,21 @@ async def test_a_rejection_waits_until_the_right_reason_is_chosen():
         assert result.ok is pressed and clicks == [131, 181, 257, 221][:4 if pressed else 3], shown
 
 
+async def test_the_button_pressed_is_the_one_the_note_names():
+    row = {"anh": [{"chu": "Lý Thị Ba", "loai": "dong"}]}
+    note = "Võ Văn Hai đã 'Đã từ chối (SAI_MAU)'. Tiếp: chọn dòng Lý Thị Ba rồi bấm Duyệt"
+    steps = [{"type": "click", "point": [48, 97]}, {"type": "click", "point": [406, 516]}, {"type": "screenshot"}]
+    for button, pressed in (("Từ chối", False), ("Duyệt", True)):
+        box, state = Marked(), State(Config(), kind="screen", gate_shown=True, ledger=["trước đó"])
+        result = await screen.gui(box, state, steps, note=note, commits=True, llm=eyes(row, {"nut": button, "hop_chon": "SAI_MAU", "dang_mo": False}))
+        assert result.ok is pressed and [a["y"] for name, actions in box.ran if name == "gui" for a in actions if a["type"] == "click"] == [97, 516][:2 if pressed else 1]
+    state = State(Config(), kind="screen", gate_shown=True, ledger=["trước đó"])
+    alone = await screen.gui(Marked(), state, steps[1:], note=note, commits=True, llm=eyes({"anh": [{"chu": "Từ chối", "loai": "nut"}]}, {}))
+    assert not alone.ok and "Duyệt" in alone.text and len(state.ledger) == 1
+    assert screen.wrong_way("Duyệt", "bấm nút 'Từ chối'") == "Từ chối" and not screen.wrong_way("Không duyệt", "bấm Từ chối")
+    assert screen.wrong_way("Không duyệt", "bấm Duyệt") and not screen.wrong_way("Lưu", "bấm Duyệt") and not screen.wrong_way("Từ chối", "bấm Duyệt A, bấm Từ chối B")
+
+
 def test_two_readings_of_a_name_against_two_are_no_decision():
     assert images.leading(["Lý Nga", "Lý Nga", "Lý Ngọc", "Lý Ngọc"])[1:] == (2, 2)
     assert images.leading(["Lý Nga", "Lý Nga", "Lý Ngọc", "Lý Ngọc", "Lý Ngọc"]) == ("Lý Ngọc", 3, 2) and images.leading([]) == ("", 0, 0)
@@ -652,3 +684,21 @@ async def test_a_reviewed_list_is_sent_whole_although_one_write_was_held(box, mo
     await use(box, again, "http_request", requests=more, reason="Điều 1")
     await use(box, again, "http_request", requests=one, send_held=True)
     assert sent[-1] == ["A", "B", "C"]
+
+
+def test_the_months_asked_about_are_read_before_the_rest_of_a_long_list(monkeypatch, tmp_path):
+    months = brok.periods("doanh số tháng 08/2026, hôm nay 11/10/2026, năm 2025")
+    assert months.search("đặt 2026-07-31") and months.search("05/10/2026") and not months.search("2026-06-30 | 2025-08-01")
+    assert brok.periods("tháng 1 năm 2026").search("2025-12-31") and brok.periods("đơn năm 2026") is None
+    monkeypatch.setattr(brok, "SITE", tmp_path)
+    rows = "".join(f'<tr><td><a href="/don/DH-{n}">DH-{n}</a></td><td>{"2026-08-03" if 200 <= n < 230 else "2025-01-01"}</td></tr>' for n in range(100, 500))
+    read = []
+
+    def fetch(url, **_):
+        read.append(url.rpartition("/")[2])
+        return 200, url, "text/html", (f"<table>{rows}</table>" if url.endswith("/ds") else "<p>đơn</p>").encode()
+
+    monkeypatch.setattr(brok, "fetch", fetch)
+    view = brok.Overview("http://a.local/ds", max_pages=200, instruction="Doanh số tháng 08/2026?")
+    view.crawl()
+    assert len(read) == 200 and {f"DH-{n}" for n in range(200, 230)} <= set(read)

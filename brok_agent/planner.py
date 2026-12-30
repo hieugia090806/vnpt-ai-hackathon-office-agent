@@ -66,9 +66,30 @@ PLAN_NOW = ("# Việc của lượt này\nChỉ lập kế hoạch theo mẫu JS
             "không tính đến con số cuối. Trả lời bắt đầu bằng ký tự {.")
 
 
+SHIFTS = re.compile(r"[^.;\n]{0,160}(?:(?:lập|tạo|phát sinh|nhận|ghi)[^.;\n]{0,40} sau (?:ngày |khi |hạn )?(?:chốt|khóa|khoá)"
+                    r"|(?:chuyển|tính|trừ|hạch toán|ghi|cộng)(?: nhận)? (?:sang|vào|qua) (?:kỳ|tháng) (?:sau|kế|tiếp|chứa|lập|phát sinh))[^.;\n]{0,160}", re.I)
+ECHO = re.compile(r"hệ quả|đổi nhóm|trả hàng tháng sau|nếu [^.;]{0,20}có|không có|điều chuyển", re.I)       # the words of our own planning prompt, not of a rule
+
+
+def moved_between_periods(sources: str, plan: str) -> re.Match | None:
+    """The rule that moves amounts to another period. The plan counts only when it is not just repeating the prompt it was written from."""
+    return SHIFTS.search(sources) or next((m for m in SHIFTS.finditer(plan) if not ECHO.search(m.group(0))), None)
+
+
+BOTH_WAYS_FIRST = ("\n\n# Khoản đổi kỳ\nQuy ước có điều khoản làm một khoản đổi kỳ (\"{rule}\"). Vì vậy gán KỲ ÁP DỤNG cho từng khoản trong TOÀN BỘ danh sách khoản đó (kể cả khoản gắn với đơn hay "
+                   "chứng từ của kỳ trước), rồi cộng theo kỳ áp dụng. Khoản của kỳ trước lập sau ngày chốt của kỳ trước rơi VÀO kỳ này; khoản của kỳ này lập sau ngày chốt thì sang kỳ sau. "
+                   "Lọc khoản theo đơn của kỳ được hỏi là SAI vì mất khoản dồn vào.")
+
+
+def both_ways_first(instruction: str, seen: Look, plan: str = "") -> str:
+    """Said before the plan is written: a plan that knew one direction only was followed to the end although the note stood beside it."""
+    rule = moved_between_periods(f"{instruction}\n{seen.text}", plan)
+    return BOTH_WAYS_FIRST.format(rule=" ".join(rule.group(0).split())) if rule else ""
+
+
 async def make_plan(llm: LLM, instruction: str, seen: Look, on_reply) -> Plan:
     config = llm.config
-    text = f"# Đề bài\n{instruction}\n\n# Xem trước máy làm việc\n{seen.text}\n\n{PLAN_NOW}"
+    text = f"# Đề bài\n{instruction}\n\n# Xem trước máy làm việc\n{seen.text}{both_ways_first(instruction, seen)}\n\n{PLAN_NOW}"
     question = {"role": "user", "content": text} if not seen.images else image_message(text, seen.images)
     # What is known about file work bears on the plan; the notes on the web and the screen are only about how to operate them.
     system = load("plan") + (f"\n\n{load('files')}" if seen.kind == "files" else "")

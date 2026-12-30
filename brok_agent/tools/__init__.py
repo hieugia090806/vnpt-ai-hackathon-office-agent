@@ -17,7 +17,7 @@ FINISH = {"name": "finish", "description": "Báo đã làm xong; bộ kiểm tra
 
 COMMON = [shell.RUN_COMMAND, shell.RUN_PYTHON, documents.READ_DOCUMENT, documents.WRITE_OUTPUT, images.VIEW_IMAGE, images.READ_IMAGES]
 BY_KIND = {"files": COMMON, "web": [web.HTTP_REQUEST, *COMMON],
-           "screen": [screen.GUI, shell.RUN_PYTHON, shell.RUN_COMMAND, documents.READ_DOCUMENT, documents.WRITE_OUTPUT, images.VIEW_IMAGE]}
+           "screen": [screen.GUI, shell.RUN_PYTHON, documents.READ_DOCUMENT, documents.WRITE_OUTPUT, images.VIEW_IMAGE]}
 RUN = {"run_command": shell.run_command, "run_python": shell.run_python, "read_document": documents.read_document,
        "write_output": documents.write_output, "view_image": images.view_image, "read_images": images.read_images,
        "http_request": web.http_request, "gui": screen.gui}
@@ -123,6 +123,10 @@ async def run_tool(call: ToolCall, box: Container, state: State, llm: LLM, on_re
         return ToolResult(f"Thiếu tham số {', '.join(missing)}.", ok=False)
     if call.name == "finish":
         return ToolResult(str(call.arguments["summary"]), done=True)
+    if state.kind == "screen" and call.name in ("read_document", "view_image"):
+        asked = call.arguments.get("paths", call.arguments.get("path"))
+        if any(not str(p).startswith(shell.OPEN_TO_SCREEN_TASKS) or ".." in str(p) for p in (asked if isinstance(asked, list) else [asked])):
+            return ToolResult("Không đọc: bài này chỉ được làm qua màn hình; tệp đọc được chỉ có trong /app/files và /app/output.", ok=False)
     is_code = call.name in ("run_python", "run_command")        # code may handle data that is broken in this way
     if not is_code:
         call.arguments = ungarble(call.arguments)
