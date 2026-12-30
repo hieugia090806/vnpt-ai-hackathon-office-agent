@@ -87,6 +87,8 @@ class State:
     only_asked: bool = False        # the task forbids any other action and does not speak of closing anything
     held: list[dict] = field(default_factory=list)      # the writes stopped by the gate, so that they need not be written again
     held_reason: str = ""
+    held_to_confirm: bool = False       # held by a confirmation page of the software, not by the gate
+    refused: list[str] = field(default_factory=list)    # writes of the last committing call that the software turned down
     facts: list[str] = field(default_factory=list)
     warned_points: set[str] = field(default_factory=set)
     last_place: tuple | None = None         # where the last screen call clicked first, and how many calls in a row did so

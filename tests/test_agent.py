@@ -231,7 +231,8 @@ async def test_step_after_step_of_enlarging_pictures_is_named(make_run):
 
 async def test_while_pro_waits_another_model_only_looks(make_run, environment, monkeypatch):
     look = answer("", ("run_command", {"command": "cat /app/files/so.txt"}))
-    run, client = await make_run(PLAN, look, answer("", WRITE), answer("2 + 3 = 5", WRITE), answer("", ("finish", {"summary": "đã ghi"})), PASS)
+    run, client = await make_run(PLAN, look, answer("", WRITE), answer("2 + 3 = 5", WRITE), answer("", ("finish", {"summary": "đã ghi"})), PASS,
+                                config=Config(model_files="pro", reasoning_files="off"))
     left = iter([40, 30, 0, 0, 0, 0])
     monkeypatch.setattr(run.llm, "closed_for", lambda role: next(left))
     await run.go()
@@ -242,7 +243,8 @@ async def test_while_pro_waits_another_model_only_looks(make_run, environment, m
 
 async def test_a_refusal_in_the_middle_of_a_minute_hands_the_next_look_over(make_run, monkeypatch):
     look, refused = answer("", ("run_command", {"command": "cat /app/files/so.txt"})), gateway_error(openai.RateLimitError, 429)
-    run, client = await make_run(PLAN, refused, look, answer("2 + 3 = 5", WRITE), answer("", ("finish", {"summary": "đã ghi"})), PASS)
+    run, client = await make_run(PLAN, refused, look, answer("2 + 3 = 5", WRITE), answer("", ("finish", {"summary": "đã ghi"})), PASS,
+                                config=Config(model_files="pro", reasoning_files="off"))
     left = iter([0, 40, 0, 0, 0, 0])
     monkeypatch.setattr(run.llm, "closed_for", lambda role: next(left))
     await run.go()

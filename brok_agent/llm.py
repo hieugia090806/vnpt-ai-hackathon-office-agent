@@ -212,6 +212,11 @@ class LLM:
                 if (limited >= 3 or name in PACE.shut) and await self.others_answer(name):
                     PACE.shut.add(name)
                     PACE.closed_until.pop(name, None)
+                    if (deputy := self.models.get(self.config.pro_fallback)) and name == self.models["pro"] != deputy:
+                        self.logger.warning("gateway: %s hết hạn mức ngày, từ đây %s làm thay trong bài này", name, deputy)
+                        self.models = {**self.models, "pro": deputy}
+                        limited = 0
+                        continue
                     self.logger.error("gateway: %s HẾT HẠN MỨC NGÀY (mô hình khác vẫn trả lời). Dừng bài này để không cháy bài; "
                                       "chờ hạn mức mở lại rồi chạy `track2 batch resume <mã batch>`", name)
                     raise

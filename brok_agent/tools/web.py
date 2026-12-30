@@ -64,13 +64,24 @@ def closes_unasked(writes: list[dict], sent: set[str]) -> list[str]:
     return [s for s in map(signature, writes) if sent and kind_of(s) not in known and CLOSES.search(s)]
 
 
+def more_than_held(requests, state: State) -> bool:
+    """Whether a call that says send_held brings its own list, reviewed since. One order was held, the file named in the call had
+    three orders and three letters, and only the held one was sent. A repeated first form of a confirmation page is not a new list."""
+    if state.held_to_confirm:
+        return False
+    given = json.loads(requests) if isinstance(requests, str) else requests
+    given = [r for r in ([given] if isinstance(given, dict) else given) if isinstance(r, dict) and r.get("url") and isinstance(r.get("data") or {}, dict)]
+    held = {signature(r) for r in state.held}
+    return any(signature({"method": "POST", **r}) not in held for r in given if str(r.get("method") or "POST").upper() != "GET")
+
+
 async def http_request(box: Container, state: State, requests=None, grep=None, reason=None, requests_file=None, send_held=False) -> ToolResult:
-    if send_held and state.held:        # also when the call repeats the first form: sending that again would only bring back the question
-        requests, reason, requests_file = state.held, reason or state.held_reason, None
-    elif send_held and not requests and not requests_file:
+    if send_held and not requests and not requests_file and not state.held:
         return ToolResult("Không có yêu cầu nào đang được giữ lại.", ok=False)
-    elif requests_file:
+    if requests_file and not (send_held and state.held and state.held_to_confirm):
         requests = json.loads((await box.get(str(requests_file))).decode("utf-8"))
+    if send_held and state.held and not (requests and more_than_held(requests, state)):
+        requests, reason, requests_file = state.held, reason or state.held_reason, None
     if isinstance(requests, str):
         requests = json.loads(requests)
     requests = [requests] if isinstance(requests, dict) else requests
@@ -102,16 +113,16 @@ async def http_request(box: Container, state: State, requests=None, grep=None, r
         extra = closes_unasked([r for r in requests if r["method"] != "GET"], state.sent) if state.only_asked and not send_held else []
         if extra:
             state.only_asked = False        # asked once
-            state.held, state.held_reason = requests, reason
+            state.held, state.held_reason, state.held_to_confirm = requests, reason, False
             return ToolResult(f"CHƯA GỬI. Đề dặn không thực hiện thao tác nào khác, mà thao tác này đổi trạng thái một loại hồ sơ đề không nhắc tới: {extra[:3]}. "
                               "Đóng phiếu yêu cầu cho gọn cũng là việc thừa và làm sai bài. Chỉ gửi (send_held = true) nếu chép ra được câu trong đề hoặc quy chế bảo làm đúng việc này; không có thì bỏ qua.", ok=False)
         if state.gate():
-            state.held, state.held_reason = requests, reason
+            state.held, state.held_reason, state.held_to_confirm = requests, reason, False
             return ToolResult(load("gate"), ok=False)
     done = await box.helper("http", {"requests": requests, "grep": grep, "brief_writes": len(writes) > 8, "max_chars": int(state.config.tool_output_chars * (1.6 if len(requests) > 2 else 1))},
                             min(150, 30 * len(requests) + 10))
     results = done.get("results") or [{"status": 0}] * len(requests)
-    waiting = []
+    waiting, refused = [], []
     for r, result in zip(requests, results):
         if r["method"] == "GET":
             continue
@@ -122,10 +133,13 @@ async def http_request(box: Container, state: State, requests=None, grep=None, r
             continue
         if 200 <= status < 400:
             state.sent |= {signature(r)} | cells(r)
+        else:
+            refused.append(f"{signature(r)[:120]} (HTTP {status})")
         verdict = "đã gửi" if 200 <= status < 400 else "KHÔNG RÕ kết quả" if status == 0 else f"bị từ chối, HTTP {status}"
         state.ledger.append(f"{r['method']} {signature(r)} -> {verdict}. Lý do: {reason}")
     if writes:
-        state.held, state.held_reason = waiting, reason
+        state.held, state.held_reason, state.held_to_confirm = waiting, reason, True
+        state.refused = refused
     if waiting and state.late and not send_held:      # everything was reviewed before; there is no time for another round of questions
         return await http_request(box, state, reason=reason, send_held=True)
     if waiting:

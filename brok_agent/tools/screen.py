@@ -58,7 +58,54 @@ MISSED = ("CHƯA CHẠY thao tác nào. Điểm {point} không nằm trên nút 
 SPARED = "CHƯA CHẠY thao tác nào: điểm sắp bấm là nút ghi nhận, hoặc chưa đọc được là gì. Xem ảnh, nếu đúng ý thì gọi lại với commits: true."
 
 
-async def under_the_points(box: Container, state: State, llm: LLM, on_reply, actions: list[dict], commits: bool = False) -> tuple[bool, str]:
+OTHER_ROW = ("CHƯA CHẠY thao tác nào. Điểm bấm đầu tiên {point} đang nằm trên '{what}', không phải đối tượng nêu trong note, nên có thể sẽ ghi nhầm dòng. "
+             "Xem ảnh hiện tại dưới đây, tìm đúng dòng của đối tượng và nhắm lại; nếu chắc chắn điểm này đúng thì gọi lại y như cũ.")
+IDENTITY = re.compile(r"\b[A-Z]{2,}[A-Z0-9]*-?\d[\w-]*|\b(?:[A-ZĐÀ-Ỹ][a-zà-ỹđ]+ )+[A-ZĐÀ-Ỹ][a-zà-ỹđ]+\b")
+
+
+def another_object(what: dict, note: str) -> str:
+    """The code or full name under the first click when the note does not mention it. Checked on three batches: 6 of 168 committing
+    calls, five of them clicks on the row above the one that was meant."""
+    text, note = (" ".join(str(t or "").split()) for t in (what.get("chu"), note))
+    known = IDENTITY.findall(text)
+    return text[:60] if what.get("loai") not in ("nut", "o_nhap", "hop_chon") and known and not any(k.lower() in note.lower() for k in known) else ""
+
+
+CHOSEN = ("Ảnh 1 là một mảnh màn hình, điểm sắp bấm là TÂM vòng tròn đỏ. Ảnh 2 là toàn màn hình ngay lúc này. Trả lời theo đúng cái nhìn thấy, không đoán. Chỉ trả JSON: "
+          "{\"nut\": \"chữ trên nút dưới vòng đỏ, để trống nếu không phải nút\", \"hop_chon\": \"giá trị ĐANG hiện trong hộp chọn mã lý do\", \"dang_mo\": true nếu danh sách của hộp chọn còn đang xổ ra}")
+NOT_CHOSEN = (" CHƯA BẤM nút '{button}': {why}, trong khi note nêu {codes}. Các thao tác trước đó đã chạy. Xem ảnh, chọn lại mã cho đúng rồi mới bấm nút "
+              "(danh sách đang mở thì bấm đúng TÂM dòng chữ của mã nhìn thấy trên ảnh, đừng đoán vị trí).")
+REASON_CODE = re.compile(r"\b[A-Z]+(?:_[A-Z]+)+\b")
+
+
+def last_press(steps: list[dict], note: str) -> int | None:
+    """The place of the final click when a value was picked earlier in the same call and the note names a reason code. An item of a list
+    that opened only in this call was aimed at blindly, and a rejection with the wrong reason cannot be taken back."""
+    clicks = [n for n, a in enumerate(steps) if a.get("type") == "click" and "x" in a and "y" in a]
+    if len(clicks) < 2 or not REASON_CODE.search(note) or any(a.get("type") == "goto" for a in steps[clicks[-2]:]):
+        return None
+    return clicks[-1]
+
+
+async def wrong_reason(box: Container, llm: LLM, on_reply, step: dict, note: str) -> tuple[str, list[bytes]]:
+    """What is wrong with the value on the screen right before the button is pressed. Any doubt or failure lets the click through."""
+    try:
+        aim = await box.helper("aim", {"points": [(step["x"], step["y"])]}, 30)
+        now = await box.helper("gui", {"actions": [], "zoom": None, "scale": "permille"}, 60)
+        screen = await box.images(now.get("images", []))
+        reply = await llm.call([image_message(CHOSEN, [*await box.images(aim.get("images", [])), *screen[-1:]])], role="flash", max_tokens=300, on_reply=on_reply)
+        seen = json_in(reply.content) or {}
+    except (openai.APIError, OutOfTime, ContextTooLong, KeyError, RuntimeError):
+        return "", []
+    button, shown = str(seen.get("nut") or ""), REASON_CODE.search(str(seen.get("hop_chon") or ""))
+    codes = list(dict.fromkeys(REASON_CODE.findall(note)))
+    if not re.match(r"\W*(từ chối|bác|trả lại|trả về|reject)", button, re.I) or not shown:
+        return "", []
+    why = "danh sách mã còn đang mở" if seen.get("dang_mo") is True else f"hộp chọn đang là {shown[0]}" if shown[0] not in codes else ""
+    return (NOT_CHOSEN.format(button=button[:30], why=why, codes=", ".join(codes[:4])), screen) if why else ("", [])
+
+
+async def under_the_points(box: Container, state: State, llm: LLM, on_reply, actions: list[dict], commits: bool = False, note: str = "") -> tuple[bool, str]:
     """Names what a harmless call is about to click, read on the screen as it is before the call. Points can be off by a whole
     row, and a click that slips onto a committing button cannot be undone, so such a call is stopped. Any failure lets it through."""
     # After an address is opened another page stands there, and what lies under the point now says nothing.
@@ -87,6 +134,9 @@ async def under_the_points(box: Container, state: State, llm: LLM, on_reply, act
         if not goes_on and what.get("loai") in ("trong", "o_nhap") and aim["digests"][0] not in state.warned_points:
             state.warned_points.add(aim["digests"][0])
             return True, MISSED.format(point=[round(v) for v in points[0]], what="chỗ trống" if what["loai"] == "trong" else f"ô nhập '{str(what.get('chu') or '')[:40]}'")
+        if note and (other := another_object(what, note)) and aim["digests"][0] not in state.warned_points:
+            state.warned_points.add(aim["digests"][0])
+            return True, OTHER_ROW.format(point=[round(v) for v in points[0]], what=other)
         return False, ""
     for i, what in zip(new, found):
         if isinstance(what, dict) and not state.gate_shown and what.get("loai") == "nut" and COMMITTING.search(str(what.get("chu"))):
@@ -189,7 +239,7 @@ async def gui(box: Container, state: State, actions=None, note: str = "", zoom=N
     if commits and state.gate():
         return ToolResult(FIRST_REVIEW, ok=False)
     steps = [with_xy(a) for a in actions if isinstance(a, dict)]
-    stop, under = await under_the_points(box, state, llm, on_reply, steps, commits) if llm else (False, "")
+    stop, under = await under_the_points(box, state, llm, on_reply, steps, commits, note) if llm else (False, "")
     if stop and under == GATED:
         state.gate()
         return ToolResult(FIRST_REVIEW.replace("lần vừa rồi NGAY", "lần vừa rồi NGAY, thêm commits: true,"), ok=False)
@@ -199,6 +249,19 @@ async def gui(box: Container, state: State, actions=None, note: str = "", zoom=N
     if commits and not state.ledger and (allowed := first_commit(steps)) < len(steps):
         under = FIRST_COMMIT.format(n=len(steps) - allowed)
         actions, steps = actions[:allowed], steps[:allowed]
+    if commits and llm and (press := last_press(steps, note)) is not None:
+        before = await box.helper("gui", {"actions": steps[:press], "zoom": None, "scale": "permille"}, 150)
+        pictures = await box.images(before.get("images", [])) if any(a.get("type") == "screenshot" for a in steps[:press]) else []
+        if not before["ok"]:
+            return ToolResult(before["text"] + under, False, pictures or await box.images(before.get("images", [])))
+        wrong, screen = await wrong_reason(box, llm, on_reply, steps[press], note)
+        if wrong:
+            if sum(a.get("type") == "click" for a in steps[:press]) > 3:        # an object handled earlier in the same call
+                state.ledger.append(f"màn hình {json.dumps(actions[:press], ensure_ascii=False)[:600]} | {note[:400]} -> nút cuối chưa bấm")
+            return ToolResult(before["text"] + wrong, False, [*pictures, *screen][-4:])
+        steps = steps[press:]
+    else:
+        pictures = []
     done = await box.helper("gui", {"actions": steps, "zoom": zoom if zoom and len(zoom) == 4 else None, "scale": "permille"}, 150)
     if commits:
         state.ledger.append(f"màn hình {json.dumps(actions, ensure_ascii=False)[:600]} | {note[:400]} -> {'đã bấm' if done['ok'] else 'có lỗi'}")
@@ -207,4 +270,4 @@ async def gui(box: Container, state: State, actions=None, note: str = "", zoom=N
     tip += pace_note(state, steps) if done["ok"] and not commits else ""
     if done.get("pages") and llm:
         tip += await written_out(box, llm, on_reply, done["pages"], "CHƯA đọc" in done["text"])
-    return ToolResult(done["text"] + under + tip, done["ok"], await box.images(done.get("images", [])))
+    return ToolResult(done["text"] + under + tip, done["ok"], [*pictures, *await box.images(done.get("images", []))])

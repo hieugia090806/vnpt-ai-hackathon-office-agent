@@ -120,11 +120,13 @@ async def transcribe(box: Container, llm: LLM, on_reply, scans: list[dict], budg
             for roles in (("swift", "flash"), ("pro",)):        # V Pro is asked only when the others differ: its share per minute is small
                 answers = await asyncio.gather(*(llm.call([image_message(COPY_NAME if name else COPY_NUMBER, cut)], role=role, max_tokens=100, on_reply=on_reply)
                                                  for role in roles), return_exceptions=True)
-                seen += [plain_name(a.content) if name else re.sub(r"\D", "", a.content) for a in answers if not isinstance(a, BaseException)]
-                value, votes = Counter(v for v in seen if v).most_common(1)[0] if any(seen) else ("", 0)
-                if votes > 1:
+                # Flash read 16 enlarged names of 16 right and Swift did not: its reading of a name counts twice
+                seen += [plain_name(a.content) if name else re.sub(r"\D", "", a.content) for role, a in zip(roles, answers) if not isinstance(a, BaseException)
+                         for _ in range(2 if name and role == "flash" else 1)]
+                value, votes, others = leading(seen)
+                if votes > 1 and votes > others:
                     break
-        if votes > 1 and len(value) > 2:
+        if votes > 1 and votes > others and len(value) > 2:
             texts[path], old = (name_right if name else put_right)(texts[path], value)
             if value in (texts[path] if name else re.sub(r"\D", "", texts[path])):         # else it was cut badly: the copy stays as it is
                 texts[path] += "\n" + CONFIRMED.format(value=value + (f" (lần chép đầu nhầm thành {old})" if old else ""))
@@ -204,6 +206,12 @@ def plain_name(answer: str) -> str:
     """The name alone, also when the printed words before it were copied too."""
     text = unicodedata.normalize("NFC", answer).strip().split("\n")[0].split(":")[-1].strip(" .[]*\"")
     return text if FULL_NAME.fullmatch(text) else ""
+
+
+def leading(readings: list[str]) -> tuple[str, int, int]:
+    """The reading given most often, how often it was given, and how often the next one was."""
+    counts = [*Counter(r for r in readings if r).most_common(2), ("", 0), ("", 0)]
+    return *counts[0], counts[1][1]
 
 
 def name_right(text: str, name: str) -> tuple[str, str]:

@@ -1,6 +1,6 @@
 # Brok Assistant: AI agent xử lý office tasks
 
-**Official Agent version 1.0 (v1.0)** · bản cập nhật 1.6 (29/12/2026)
+**Official Agent version 1.0 (v1.0)** · bản cập nhật 1.7 (30/12/2026)
 
 A bilingual (Vietnamese–English) AI agent that plans, executes and checks office tasks, built for VNPT AI Hackathon 2026, Track 2: The Builder.
 
@@ -46,7 +46,16 @@ python -m pytest
 
 ## Đã thử đến đâu
 
-**Điểm trên cổng nộp bài:** batch `b0001`, bản 1.0, được **80,3**; batch `b0002`, bản 1.1, được **85,5** (8 giờ 50 phút, 36,6 triệu token); batch `b0004`, bản 1.3, được **90,3** (8 giờ 54 phút, 41 triệu token, 9 bài hết giờ); batch `b0005`, bản 1.4, được **92,9** (8 giờ 20 phút, 3 bài hết giờ). Batch `b0003`, bản 1.2, dừng ở bài 78 vì V Pro hết hạn mức ngày, không nộp.
+**Điểm trên cổng nộp bài:** batch `b0001`, bản 1.0, được **80,3**; batch `b0002`, bản 1.1, được **85,5** (8 giờ 50 phút, 36,6 triệu token); batch `b0004`, bản 1.3, được **90,3** (8 giờ 54 phút, 41 triệu token, 9 bài hết giờ); batch `b0005`, bản 1.4, được **92,9** (8 giờ 20 phút, 3 bài hết giờ); batch `b0006`, bản 1.6, được **95,8** (8 giờ 46 phút, 1 bài hết giờ). Batch `b0003`, bản 1.2, dừng ở bài 78 vì V Pro hết hạn mức ngày, không nộp.
+
+### Bản 1.7 (30/12/2026)
+
+Hai thay đổi, chi tiết ở mục 120–128 trong `nhat-ky.md`:
+
+- **Sửa lỗi:** năm bài làm sai mới của `b0006` và lỗi cộng thiếu khoản dồn từ kỳ trước. Mỗi bài đã chạy lại bằng V Pro và đúng một lần.
+- **Chia lại việc cho ba mô hình:** V Pro vẫn lập kế hoạch, quyết định và rà soát ở mọi bài, và tự thao tác ở bài màn hình. Ở bài web và bài tệp, V Flash (có bật suy luận) làm các bước thao tác. Khi V Pro hết hạn mức ngày, V Flash làm thay để bài không dừng giữa chừng.
+
+Cách chia này mới thử trên ít bài, chưa có điểm của cả batch.
 
 ### Bản 1.6 (29/12/2026)
 

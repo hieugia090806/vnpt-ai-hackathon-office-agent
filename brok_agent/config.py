@@ -29,12 +29,15 @@ class Config:
     token_cap_screen: int = 1_500_000
 
     # Models by role: "swift", "pro" or "flash", matched against the names in VNPTAI_MODELS.
-    model_files: str = "pro"
-    model_web: str = "pro"
+    # V Pro plans, decides (the gate, anything odd) and reviews everywhere. The steps in between took 24 of its 26 million tokens in
+    # b0006; on files and web pages V Flash with reasoning does them as well and faster. On a screen it ran out of time.
+    model_files: str = "flash"
+    model_web: str = "flash"
     model_screen: str = "pro"
+    pro_fallback: str = "flash"     # takes over V Pro's roles once its share of the day is used up; "" lets the error surface instead
     # Before the first decision a run only moves about and reads. Swift was tried here on 26/12/2026: faster per call, but it needed
     # many more calls and clicked carelessly.
-    look_web: str = "pro"
+    look_web: str = "flash"
     look_screen: str = "pro"
     model_spare: str = "flash"      # looks further while V Pro waits for its next minute; "" turns this off
     reasoning_spare: str = "low"
@@ -45,10 +48,9 @@ class Config:
     model_summary: str = "flash"
 
     # Reasoning for ordinary steps: "off", "low", "medium" or "xhigh". Flash and Swift only know on and off.
-    reasoning_files: str = "off"
-    reasoning_web: str = "off"
+    reasoning_files: str = "low"
+    reasoning_web: str = "low"
     reasoning_screen: str = "off"
-    reasoning_look: str = "off"
     reasoning_plan: str = "medium"
     reasoning_plan_screen: str = "low"      # the rules can only be read later, on the screen; the time is needed there
     reasoning_decide: str = "medium"

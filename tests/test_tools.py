@@ -579,3 +579,64 @@ async def test_handwritten_numbers_are_read_a_second_time(tmp_path):
 
     text = await images.transcribe(Box(), Model(), lambda reply: None, [{"path": "a.png"}], 9000)
     assert "Thu tiền hàng" in text and "Số: 7382" in text and "nhầm thành 7352" in text
+
+
+class Marked(Screen):
+    async def helper(self, name, args, timeout):
+        self.ran = [*getattr(self, "ran", []), (name, args.get("actions"))]
+        return {"ok": True, "text": "", "images": ["x"], "digests": ["d1"]} if name == "aim" else await super().helper(name, args, timeout)
+
+    async def images(self, paths):
+        return [b"x"] * len(paths)
+
+
+def eyes(under, chosen):
+    class Eyes:
+        async def call(self, messages, role="", **_):
+            return type("R", (), {"content": json.dumps(under if role == "swift" else chosen, ensure_ascii=False)})()
+    return Eyes()
+
+
+async def test_a_click_on_the_row_of_another_person_is_stopped_once():
+    under, state = {"anh": [{"chu": "Võ Văn Hai", "loai": "dong"}]}, State(Config(), kind="screen", gate_shown=True)
+    steps, note = [{"type": "click", "point": [160, 137]}, {"type": "screenshot"}], "Dòng Lý Thị Ba, 1 ngày, bấm Duyệt"
+    first = await screen.gui(Marked(), state, steps, note=note, commits=True, llm=eyes(under, {}))
+    assert not first.ok and "Võ Văn Hai" in first.text and not state.ledger
+    assert (await screen.gui(Marked(), state, steps, note=note, commits=True, llm=eyes(under, {}))).ok
+    assert not screen.another_object({"chu": "Võ Văn Hai", "loai": "dong"}, "đơn của Võ Văn Hai") and not screen.another_object({"chu": "Từ chối", "loai": "nut"}, note)
+
+
+async def test_a_rejection_waits_until_the_right_reason_is_chosen():
+    steps = [{"type": "click", "point": [160, 131]}, {"type": "click", "point": [838, 181]}, {"type": "click", "point": [838, 257]}, {"type": "click", "point": [838, 221]}, {"type": "screenshot"}]
+    under, note = {"anh": [{"chu": "PC-03", "loai": "dong"}]}, "PC-03 có dấu hủy, chọn DA_HUY rồi bấm Từ chối"
+    for shown, opened, pressed in (("THIEU_CHUNG_TU", False, False), ("DA_HUY", True, False), ("DA_HUY", False, True), ("", False, True)):
+        box, state = Marked(), State(Config(), kind="screen", gate_shown=True, ledger=["trước đó"])
+        result = await screen.gui(box, state, steps, note=note, commits=True, llm=eyes(under, {"nut": "Từ chối", "hop_chon": shown, "dang_mo": opened}))
+        clicks = [a["y"] for name, actions in box.ran if name == "gui" for a in actions if a["type"] == "click"]
+        assert result.ok is pressed and clicks == [131, 181, 257, 221][:4 if pressed else 3], shown
+
+
+def test_two_readings_of_a_name_against_two_are_no_decision():
+    assert images.leading(["Lý Nga", "Lý Nga", "Lý Ngọc", "Lý Ngọc"])[1:] == (2, 2)
+    assert images.leading(["Lý Nga", "Lý Nga", "Lý Ngọc", "Lý Ngọc", "Lý Ngọc"]) == ("Lý Ngọc", 3, 2) and images.leading([]) == ("", 0, 0)
+
+
+async def test_a_reviewed_list_is_sent_whole_although_one_write_was_held(box, monkeypatch):
+    sent, real = [], box.helper
+
+    async def helper(name, args, timeout):
+        if name != "http":
+            return await real(name, args, timeout)
+        sent.append([r["data"]["ma"] for r in args["requests"]])
+        return {"ok": True, "text": "", "results": [{"status": 400 if r["data"]["ma"] == "C" else 200} for r in args["requests"]]}
+
+    monkeypatch.setattr(box, "helper", helper)
+    one, more = ([{"method": "POST", "url": "/don", "data": {"ma": n}} for n in names] for names in ("A", "ABC"))
+    state = State(Config(), kind="web")
+    assert not (await use(box, state, "http_request", requests=one, reason="Điều 1")).ok and len(state.held) == 1
+    await use(box, state, "http_request", requests=more, send_held=True, reason="Điều 1")
+    assert sent == [["A", "B", "C"]] and len(state.refused) == 1 and "HTTP 400" in state.refused[0] and not state.held
+    again = State(Config(), kind="web")
+    await use(box, again, "http_request", requests=more, reason="Điều 1")
+    await use(box, again, "http_request", requests=one, send_held=True)
+    assert sent[-1] == ["A", "B", "C"]

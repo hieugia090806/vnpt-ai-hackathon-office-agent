@@ -667,3 +667,49 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 - **Chuyện gì:** một bài mẫu mọi khi chạy 3–5 phút lần này mất 8 phút 40 (vẫn được 1.0). Sau bước rà soát, agent chạy cùng một phép tìm hơn mười lần, mỗi lần viết khác một chút, ra đúng một dòng như cũ. Bộ chặn lặp chỉ xét kết quả dài trên 300 ký tự nên không thấy.
 - **Đã sửa:** kết quả ngắn ra y hệt lần thứ ba thì báo là đã đủ dữ kiện, nhắc gửi các thao tác đang chờ và để V Pro suy nghĩ ở bước kế tiếp. Chưa thử được với V Pro thật vì đã hết hạn mức ngày.
 - **Bài học:** đúng điểm chưa đủ, phải so cả thời gian với các lần chạy trước để thấy vòng lặp.
+
+### 120. Coi thứ Bảy là ngày thường khi tính hệ số làm thêm (30/12/2026) · Đã sửa lời nhắc
+
+- **Chuyện gì:** script gộp nhãn "T7" vào ngày trong tuần. Agent thấy ngày công chuẩn sai nên sửa chỗ đó, nhưng chỗ chọn hệ số làm thêm vẫn dùng cách hiểu cũ. Sai 2 trên 12 dòng.
+- **Đã sửa:** phân loại ngày bằng `date.weekday()`, một hàm dùng cho mọi chỗ, in bảng ngày và hệ số trước khi tính. Chạy lại đúng.
+
+### 121. Bấm "Từ chối" khi hộp chọn chưa đúng mã lý do (30/12/2026) · Đã sửa
+
+- **Chuyện gì:** agent mở hộp chọn, bấm mục theo vị trí đoán rồi bấm nút ngay trong một lần gọi, nên ghi nhầm mã; thao tác này không sửa lại được.
+- **Đã sửa:** trước lần bấm cuối, chương trình chụp màn hình và đọc hộp chọn; mã khác với mã nêu trong ghi chú, hay danh sách còn đang mở, thì dừng lại. Hai bài chạy lại đều đúng, mỗi bài phần chặn bắt được một lần.
+
+### 122. Nhắm lệch một dòng nhiều lần liền rồi hết giờ (30/12/2026) · Đã sửa
+
+- **Chuyện gì:** mô hình đọc điểm bấm đã thấy tên người khác, nhưng thông tin đó không được báo lại khi lần gọi là thao tác ghi.
+- **Đã sửa:** tên hoặc mã dưới điểm bấm không có trong ghi chú thì dừng và nói đang ở dòng của ai. Đo trên ba batch: 6 trên 168 lần ghi bị dừng, 5 lần đúng là nhắm lệch.
+
+### 123. Danh sách đã rà đủ nhưng chỉ gửi một thao tác (30/12/2026) · Đã sửa
+
+- **Chuyện gì:** bước rà soát đang giữ một đơn. Agent gọi `send_held` kèm tệp có đủ ba đơn và ba thư, nhưng chương trình bỏ qua tệp, chỉ gửi đơn đang giữ. Sau đó các dòng hàng bị từ chối, V Flash lại kết thúc bài dù còn thiếu.
+- **Đã sửa:** danh sách mới đi kèm `send_held` được gửi trọn; thao tác bị phần mềm từ chối thì phải xử lý hoặc xác nhận rồi mới được kết thúc. Chạy lại đủ ba đơn, ba thư.
+
+### 124. Họ tên viết tay: hai lần đọc sai thắng một lần đọc đúng (30/12/2026) · Đã sửa
+
+- **Đã sửa:** lần đọc của V Flash trên ảnh phóng to được tính hai phiếu (đo trước đó đúng 16 trên 16, V Swift thì không); bằng phiếu thì hỏi V Pro.
+
+### 125. Liệt kê được khoản dồn vào nhưng lúc cộng lại bỏ sót (30/12/2026) · Đã sửa
+
+- **Chuyện gì:** khoản hoàn của tháng trước đã được in ra và nhắc trong báo cáo, nhưng công thức lọc theo đơn của tháng nên không trừ. Lỗi này lúc có lúc không ở bài mẫu d1 từ những bản đầu. Báo cáo có nhắc tới khoản đó nên bước hỏi lại bị bỏ qua.
+- **Đã sửa:** luôn hỏi lại, và bắt in hai tổng (theo kỳ áp dụng, và thật sự đã trừ) để so. Bài mẫu từ 0.375 lên 1.0, mới chạy lại một lần.
+
+### 126. V Pro không còn đủ hạn mức cho batch thứ hai trong ngày (30/12/2026) · Đã đổi cách chia việc
+
+- **Chuyện gì:** `b0006` dùng 25,9 triệu token V Pro, trong đó 24,1 triệu là các bước thao tác, còn hạn mức mỗi ngày là 40 triệu. Khi V Pro hết hạn mức, bản cũ dừng cả bài.
+- **Đã đổi:** bài web và bài tệp để V Flash (có suy luận) thao tác; V Pro vẫn lập kế hoạch, quyết định và rà soát. V Pro hết hạn mức ngày thì V Flash nhận luôn các vai đó. V Flash cũng bị từ chối thì lỗi vẫn báo đúng tên gốc.
+- **Giới hạn:** phần chuyển vai mới kiểm bằng test với cổng giả lập, chưa gặp thật.
+
+### 127. Để V Flash tự thao tác trên màn hình thì hết giờ (30/12/2026) · Đã tránh
+
+- **Chuyện gì:** thử giao cả bài màn hình cho V Flash: 547 giây, chưa xong và ghi thiếu. Các bài web và tệp thử cùng lúc thì đúng.
+- **Đã tránh:** bài màn hình vẫn do V Pro thao tác.
+- **Cách né:** đổi mô hình thì thử riêng từng loại việc, không lấy kết quả loại này suy ra loại khác.
+
+### 128. Chạy thử hai bài cùng lúc làm bài màn hình hết giờ (30/12/2026) · Đã tránh
+
+- **Chuyện gì:** chạy thử một bài màn hình song song với một bài khác: cổng từ chối 7 lần, bài hết giờ khi còn một lần bấm. Chạy lại một mình thì đúng, nhưng mất 545 giây và vẫn bị từ chối 10 lần, vì V Pro lúc này được ít lượt mỗi phút.
+- **Cách né:** luôn chạy từng bài một (`-n 1`), kể cả khi chạy thử. Bài màn hình còn sát giờ, là việc cần tối ưu tiếp ở vòng 2.

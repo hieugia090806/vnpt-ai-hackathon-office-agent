@@ -49,9 +49,12 @@ def moved_between_periods(sources: str, plan: str) -> re.Match | None:
     return SHIFTS.search(sources) or next((m for m in SHIFTS.finditer(plan) if not ECHO.search(m.group(0))), None)
 
 
-BOTH_WAYS = ("Chưa kết thúc: quy ước có điều khoản làm một khoản đổi kỳ (\"{rule}\"). Báo cáo của bạn chưa cho thấy đã tính chiều DỒN VÀO. "
+BOTH_WAYS = ("Chưa kết thúc: quy ước có điều khoản làm một khoản đổi kỳ (\"{rule}\"). Hãy chứng minh bằng số rằng chiều DỒN VÀO đã nằm trong kết quả. "
              "Bằng một script duyệt TOÀN BỘ danh sách khoản đó, không chỉ khoản gắn với đơn hay chứng từ của kỳ được hỏi, rồi in hai danh sách cho từng kỳ có trong câu hỏi: "
-             "(1) khoản của kỳ này bị đẩy sang kỳ khác; (2) khoản của kỳ TRƯỚC, lập sau ngày chốt của kỳ trước, rơi vào kỳ này. Sửa kết quả nếu thiếu chiều nào rồi gọi finish lại.")
+             "(1) khoản của kỳ này bị đẩy sang kỳ khác; (2) khoản của kỳ TRƯỚC, lập sau ngày chốt của kỳ trước, rơi vào kỳ này. "
+             "LỖI HAY GẶP: danh sách in ra đã có khoản dồn vào, nhưng lúc cộng lại lọc theo đơn, chứng từ CỦA KỲ nên khoản đó rơi mất. Vì vậy in thêm hai số: A = tổng mọi khoản có kỳ áp dụng là kỳ này, "
+             "lấy từ toàn bộ danh sách; B = tổng khoản thật sự đã trừ (hoặc cộng) trong công thức ra kết quả đang ghi. A phải bằng B; lệch thì công thức sai, sửa công thức và tệp kết quả rồi mới gọi finish lại. "
+             "Con số theo từng khách, từng nhóm cũng phải theo cùng cách đó.")
 LOOK_ONLY = re.compile(r"không (?:tạo|sửa|thêm|đổi|ghi|thao tác)[^.\n]{0,60}(?:bất cứ|bất kỳ|thứ gì|điều gì)|việc tra cứu", re.I)
 NOTHING_ELSE = re.compile(r"không (?:thực hiện|làm) (?:bất kỳ )?(?:thao tác|việc)(?: nào)? khác|no other (?:action|change)", re.I)
 CUT_OFF = ("Câu trả lời vừa rồi quá dài nên bị cắt và không được thực hiện. Đừng liệt kê hay suy đoán dài dòng. "
@@ -138,6 +141,7 @@ class Run:
         self.outputs: list[str] = []
         self.corrections = 0
         self.recent: list[str] = []
+        self.asked_refused = False
         self.short: Counter = Counter()      # how often each result came back
         self.last_images: list[bytes] = []
         self.warned = self.nudged = self.asked_to_act = self.halfway = False
@@ -258,7 +262,7 @@ class Run:
 
         role, effort = getattr(config, f"model_{kind}"), getattr(config, f"reasoning_{kind}")
         if kind != "files" and not self.state.gate_shown and not self.warned:       # the gate stops the first write and hands over to Pro
-            role, effort = getattr(config, f"look_{kind}"), config.reasoning_look
+            role = getattr(config, f"look_{kind}")
         if self.state.decide_next:
             role, effort = "pro", config.reasoning_decide
             self.state.decide_next = False
@@ -318,7 +322,7 @@ class Run:
         if call.name == "http_request":
             return bool(call.arguments.get("send_held") and self.state.held or call.arguments.get("requests_file"))
         if call.name == "finish":
-            return not self.state.held and (self.state.kind == "files" or bool(self.state.ledger))
+            return not self.state.held and not self.state.refused and (self.state.kind == "files" or bool(self.state.ledger))
         return call.name in ("write_output", "run_python", "run_command")
 
     async def summarise(self, prompt: str) -> str:
@@ -426,6 +430,11 @@ class Run:
                            "Báo cáo trong tệp không thay cho thao tác. Nếu đề yêu cầu thao tác thì làm ngay cho từng đối tượng và chụp lại để kiểm; "
                            "nếu đã bấm rồi hoặc đề không yêu cầu thì gọi finish lại." + "".join(f"\n- {p}" for p in found.problems)})
             return False
+        if self.state.refused and not self.asked_refused and self.clock.left() > 30:
+            self.asked_refused = True
+            self.talk.add({"role": "user", "content": f"Chưa kết thúc: {len(self.state.refused)} thao tác ghi vừa rồi bị phần mềm từ chối ({'; '.join(self.state.refused[:5])}). "
+                           "Đọc trạng thái thật trên phần mềm, làm nốt phần đề yêu cầu còn thiếu (kể cả thư, đơn chưa gửi). Nếu bị từ chối là đúng và không còn việc gì thì gọi finish lại."})
+            return False
         if self.state.kind == "web" and self.state.held and not self.asked_to_act and self.clock.left() > 30:
             self.asked_to_act = True
             waiting = "; ".join(f"{r['url']} {json.dumps(r.get('data') or r.get('json') or {}, ensure_ascii=False)[:150]}" for r in self.state.held[:6])
@@ -439,7 +448,7 @@ class Run:
                            "nếu kết luận đúng là không được làm gì (từ chối mà đề dặn không thao tác) hoặc đề chỉ cần tra cứu thì gọi finish lại, đừng thao tác thêm. Từ chối vì quá hạn thì xem lại cách đếm ngày: câu nói cách đếm (ngày làm việc, trừ ngày nghỉ, tính từ ngày nào) áp dụng cho mọi hạn nêu trong cùng câu." + "".join(f"\n- {p}" for p in found.problems)})
             return False
         rule = None if self.asked_both_ways or self.clock.elapsed > self.config.soft_deadline else moved_between_periods(f"{self.instruction}\n{self.seen.text}", self.plan.text())
-        if rule and not re.search(r"dồn vào|rơi vào|(?:kỳ|tháng) trước", summary, re.I):
+        if rule:        # also when the report mentions it: three reports did, and the sum had left the amount out
             self.asked_both_ways = True
             self.talk.add({"role": "user", "content": BOTH_WAYS.format(rule=" ".join(rule.group(0).split()))})
             return False

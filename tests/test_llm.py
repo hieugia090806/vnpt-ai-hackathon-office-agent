@@ -34,7 +34,7 @@ async def test_lasting_gateway_errors_keep_their_class(make_llm, kind, status):
 
 async def test_a_model_out_of_its_daily_quota_stops_the_task_early(make_llm):
     refused = [gateway_error(openai.RateLimitError, 429) for _ in range(3)]
-    llm, client = make_llm(*refused, answer("ok"), refused[0], answer("ok"), answer("xong"))
+    llm, client = make_llm(*refused, answer("ok"), refused[0], answer("ok"), answer("xong"), config=Config(pro_fallback=""))
     with pytest.raises(openai.RateLimitError):
         await llm.call(ASK, role="pro")
     assert [r["model"].endswith("v-pro") for r in client.requests] == [True, True, True, False]
@@ -43,6 +43,15 @@ async def test_a_model_out_of_its_daily_quota_stops_the_task_early(make_llm):
     assert len(client.requests) == 6
     assert (await llm.call(ASK, role="pro")).content == "xong"       # open again
     assert not llm_module.PACE.shut
+
+
+async def test_flash_takes_over_once_pro_has_used_its_day(make_llm):
+    refused = [gateway_error(openai.RateLimitError, 429) for _ in range(3)]
+    llm, client = make_llm(*refused, answer("ok"), answer("xong"), answer("tiếp"))
+    assert (await llm.call(ASK, role="pro", effort="medium")).content == "xong" and (await llm.call(ASK, role="pro")).content == "tiếp"
+    assert [r["model"].endswith("v-pro") for r in client.requests] == [True, True, True, False, False, False]
+    assert "reasoning_effort" not in client.requests[4] and "v-flash" in client.requests[4]["model"]
+    llm_module.PACE.shut.clear()
 
 
 async def test_a_limit_shared_by_all_models_is_waited_out(make_llm):
