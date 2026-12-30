@@ -249,10 +249,27 @@ FIRST_REVIEW = (load("gate") + "\nFORM VỪA ĐIỀN VẪN CÒN TRÊN MÀN HÌNH
                 "lần vừa rồi NGAY để lưu nó, sau đó mới mở các đối tượng khác còn thiếu dữ kiện.")
 
 
+def with_neighbours(text: str) -> tuple[list | dict, dict]:
+    """The list of actions and the fields that slipped into the same string behind it: `[...], "note": "...", "commits": true}` or
+    `[...]<parameter name="note">...`."""
+    text = text.strip()
+    actions, end = json.JSONDecoder(strict=False).raw_decode(text)
+    rest = text[end:].strip()
+    tagged = dict(re.findall(r'<parameter name="(note|commits)">([^<]*)', rest))
+    if not tagged and rest.startswith(","):
+        try:
+            found = json.loads("{" + rest.lstrip(", \n").rstrip("}] \n") + "}", strict=False)
+            tagged = {k: found[k] for k in ("note", "commits") if k in found}
+        except ValueError:
+            pass
+    return actions, tagged
+
+
 async def gui(box: Container, state: State, actions=None, note: str = "", zoom=None, commits: bool = False, llm: LLM | None = None,
               on_reply=None) -> ToolResult:
     if isinstance(actions, str):
-        actions = json.loads(actions, strict=False)
+        actions, beside = with_neighbours(actions)
+        note, commits = note or str(beside.get("note") or ""), commits or str(beside.get("commits")).lower() == "true"
     actions = [dict(a) if isinstance(a, dict) else a for a in ([actions] if isinstance(actions, dict) else actions or [])]
     commits = commits or any(isinstance(a, dict) and (a.pop("commits", False) or a.get("type") == "commits") for a in actions)      # often written inside an action
     actions = [a for a in actions if not (isinstance(a, dict) and a.get("type") == "commits")]

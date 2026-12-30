@@ -530,20 +530,20 @@ def fetch(url, method="GET", data=None, as_json=None, timeout=25):
         return e.code, e.url, e.headers.get("Content-Type", ""), e.read()
 
 
-def get(url):
-    """For scripts of the model: raw text of a page (GET only)."""
+def get(url, fresh=True):
+    """For scripts of the model: raw text of a page (GET only). Always asked anew; fresh is accepted because rows() has it."""
     status, _, _, body = fetch(url)
     if status >= 400:
         raise RuntimeError(f"HTTP {status} {url}")
     return body.decode("utf-8", "replace")
 
 
-def page(url):
-    """For scripts of the model: a page as compact text."""
+def page(url, fresh=True):
+    """For scripts of the model: a page as compact text, always asked anew."""
     return compact(get(url)).text()
 
 
-def tables(url):
+def tables(url, fresh=True):
     """For scripts of the model: every table of a page, as lists of rows of cell texts (links look like [text](href))."""
     return compact(get(url)).tables
 
@@ -1048,7 +1048,7 @@ class Saved(dict):
             return default
 
 
-def site():
+def site(fresh=False):
     """For scripts of the model: {path: text} of every page read at the start, or {path: records} for a JSON app."""
     return Saved(load_json(SITE / "api.json") or load_json(SITE / "pages.json"))
 

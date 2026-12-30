@@ -773,7 +773,6 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 - **Chuyện gì:** danh sách có hơn 2.600 đơn, phần đọc trước lấy 120 đơn đầu rồi thêm vài trăm đơn theo thứ tự không liên quan tới đề. Các đơn của tháng được hỏi thì thiếu, agent mất khoảng 3 phút tải lại từng nhóm và hội thoại bị nén giữa chừng.
 - **Đã sửa:** dòng nào có tháng nêu trong đề (và tháng liền trước) thì mở trang chi tiết trước.
 
-
 ### 140. Image phải giống ZIP từng file (30/12/2026) · Đã tránh
 
 - **Chuyện gì:** Python tự tạo `__pycache__` khi chạy, và Docker mặc định thêm một phần "attestation" vào image xuất ra, dễ làm lệch yêu cầu "khớp từng file" và "đúng 1 image".
@@ -786,3 +785,9 @@ Ghi lại lỗi đã gặp để không lặp lại. **Đọc file này trước
 - **Nguyên nhân:** máy đám mây không được phép xóa nhánh (giống lỗi đẩy tag ở mục 16). Bản sao lưu hỏng vì repo trên máy chỉ có một phần lịch sử.
 - **Đã sửa:** tải đủ lịch sử (`git fetch --unshallow`), tạo lại và thử khôi phục thành công cả ba nhánh.
 - **Lần sau:** xóa nhánh trên trang GitHub. Bản sao lưu nào cũng phải thử khôi phục, không chỉ tin lệnh kiểm tra.
+
+### 142. Script của mô hình hay gọi một tham số không có (30/12/2026) · Đã sửa
+
+- **Chuyện gì:** `brok.rows` nhận `fresh=True` để hỏi lại phần mềm, nên mô hình viết luôn `brok.page(..., fresh=True)`. Hàm đó không nhận nên báo lỗi: 45 lần trong các lần chạy thử, mỗi lần mất thêm một lượt gọi.
+- **Đã sửa:** các hàm đọc trang đều nhận `fresh`.
+- **Cách né:** đếm lỗi lặp lại trong nhật ký chạy của mọi bài rồi sửa công cụ, thay vì dặn thêm mô hình.

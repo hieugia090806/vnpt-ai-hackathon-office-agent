@@ -702,3 +702,15 @@ def test_the_months_asked_about_are_read_before_the_rest_of_a_long_list(monkeypa
     view = brok.Overview("http://a.local/ds", max_pages=200, instruction="Doanh số tháng 08/2026?")
     view.crawl()
     assert len(read) == 200 and {f"DH-{n}" for n in range(200, 230)} <= set(read)
+
+
+def test_scripts_may_ask_every_reader_for_a_fresh_page(monkeypatch):
+    monkeypatch.setattr(brok, "fetch", lambda url, **_: (200, url, "text/html", b"<p>moi</p><table><tr><td>a</td></tr></table>"))
+    assert "moi" in brok.page("/x", fresh=True) and "moi" in brok.get("/x", fresh=True) and brok.tables("/x", fresh=True) == [[["a"]]]
+
+
+def test_fields_that_slipped_into_the_list_of_actions_are_put_back():
+    click = [{"type": "click", "point": [1, 2]}]
+    text = json.dumps(click)
+    for tail, beside in (("", {}), (', "note": "xem [A] {B}", "commits": true}', {"note": "xem [A] {B}", "commits": True}), ('\n<parameter name="commits">true', {"commits": "true"}), (" thừa", {})):
+        assert screen.with_neighbours(text + tail) == (click, beside)
